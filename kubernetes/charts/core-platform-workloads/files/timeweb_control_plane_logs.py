@@ -4,6 +4,7 @@ import copy
 import datetime as dt
 import hashlib
 import http.server
+from itertools import groupby
 import json
 import os
 import re
@@ -17,6 +18,7 @@ import urllib.request
 
 
 FIELDS = re.compile(r'(\w+)=("(?:\\.|[^"\\])*"|[^\s]+)')
+PROVIDER_CLOCK = re.compile(r'^([01]\d|2[0-3]):([0-5]\d):([0-5]\d) GMT(?:\+00:?00)? \| ')
 LEVELS = {"trace": (1, "Trace"), "debug": (5, "Debug"), "info": (9, "Information"),
           "warn": (13, "Warning"), "warning": (13, "Warning"),
           "error": (17, "Error"), "fatal": (21, "Critical"), "panic": (21, "Critical")}
@@ -40,7 +42,8 @@ def attribute(key, value):
 
 def normalize(line, node, observed, scope="k0scontroller.service"):
     fields = {}
-    for key, value in FIELDS.findall(line):
+    pairs = () if PROVIDER_CLOCK.match(line) else FIELDS.findall(line)
+    for key, value in pairs:
         if value.startswith('"'):
             try:
                 value = json.loads(value)
@@ -97,6 +100,34 @@ def normalize(line, node, observed, scope="k0scontroller.service"):
     if timestamp is not None:
         record["timeUnixNano"] = str(int(timestamp * 1_000_000_000))
     return component, timestamp, record
+
+
+def normalize_page(lines, node, observed, scope):
+    def records_by_clock():
+        for line in lines:
+            component, timestamp, record = normalize(line, node, observed, scope)
+            if timestamp is not None:
+                clock = int(timestamp) % 86400
+            elif match := PROVIDER_CLOCK.match(line):
+                hour, minute, second = map(int, match.groups())
+                clock = hour * 3600 + minute * 60 + second
+            else:
+                clock = None
+            yield clock, component, timestamp, record
+
+    # Timeweb interleaves dated klog records and date-less stdout lines within the same second.
+    # Borrow the date only from an unambiguous, adjacent group at that clock time.
+    for clock, group in groupby(records_by_clock(), key=lambda entry: entry[0]):
+        entries = list(group)
+        anchors = {int(timestamp) for _, _, timestamp, _ in entries if timestamp is not None}
+        for _, component, timestamp, record in entries:
+            if timestamp is None and clock is not None and len(anchors) == 1:
+                timestamp = next(iter(anchors))
+                record["timeUnixNano"] = str(timestamp * 1_000_000_000)
+                record["attributes"] = [attr for attr in record["attributes"]
+                                        if attr["key"] != "timeweb.timestamp.missing"]
+                record["attributes"].append(attribute("timeweb.timestamp.inferred", "true"))
+            yield component, timestamp, record
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -242,9 +273,9 @@ def collect_node(client, node, state, now, scope="k0scontroller.service", page_l
         lines = page["k8s_logs"]
         pending = []
         page_is_older = True
-        for line in lines:
+        records = normalize_page(lines, node, scan["observed"], scope)
+        for line, record in zip(lines, records):
             fingerprint = hashlib.sha256(line.encode()).hexdigest()
-            record = normalize(line, node, scan["observed"], scope)
             timestamp = record[1]
             if timestamp is None:
                 # A new provider format must not silently turn old history into new logs.

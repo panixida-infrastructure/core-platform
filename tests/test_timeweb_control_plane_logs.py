@@ -292,6 +292,39 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(state["1:k0scontroller.service"]["scan"]["cursor"], "1")
         self.assertEqual(len(client.exported), 1)
 
+    def test_provider_startup_lines_resume_the_saved_page_at_the_original_date(self):
+        scope = "cloud-provider-timeweb-cloud.service"
+        key = f"1:{scope}"
+        state = {key: {"watermark": NOW - 60, "seen": {}, "scan": {
+            "observed": NOW, "cutoff": NOW - 180, "watermark": NOW - 1,
+            "seen": {}, "counts": {}, "cursor": "1"}}}
+        startup = "18:00:00 GMT+0000 |       --example flag msg=literal level=error"
+        pages = [[], [startup, "18:00:00 GMT+0000 | Global flags:",
+                      "I0907 18:00:00 GMT+0000 123456 123 source.go:1] ready", line(-181)]]
+        client = FakeClient(pages)
+
+        self.assertEqual(collector.collect_node(client, NODE, state, NOW + 4 * 86400, scope), 3)
+        self.assertEqual(client.queries[0]["cursor"], "1")
+        self.assertNotIn("scan", state[key])
+        _, timestamp, record = client.exported[-1]
+        self.assertEqual(timestamp, NOW)
+        self.assertEqual(record["timeUnixNano"], str(int(NOW) * 1_000_000_000))
+        self.assertEqual(record["body"]["stringValue"], startup)
+        self.assertEqual(record["severityText"], "Information")
+        self.assertIn(collector.attribute("timeweb.timestamp.inferred", "true"), record["attributes"])
+        self.assertNotIn(collector.attribute("timeweb.timestamp.missing", "true"), record["attributes"])
+
+    def test_provider_clock_without_a_unique_dated_second_stays_unresolved(self):
+        raw = "18:00:00 GMT+0000 | Global flags:"
+        for page in ([raw, line(-1)], [line(), raw, line(-86400)]):
+            with self.subTest(page=page):
+                client = FakeClient([page])
+                state = {}
+                with self.assertRaises(collector.CollectionFailure) as failure:
+                    collector.collect_node(client, NODE, state, NOW)
+                self.assertEqual(failure.exception.fields["failure_reason"], "timestamp_missing")
+                self.assertEqual((state, client.exported, client.saved), ({}, [], []))
+
     def test_checkpoint_size_limit_does_not_export_or_advance(self):
         state = {}
         client = FakeClient([[line()]])
