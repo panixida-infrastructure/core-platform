@@ -325,6 +325,16 @@ class CollectorTests(unittest.TestCase):
                 self.assertEqual(failure.exception.fields["failure_reason"], "timestamp_missing")
                 self.assertEqual((state, client.exported, client.saved), ({}, [], []))
 
+    def test_provider_clock_wrapper_preserves_timestamps_and_severity_in_structured_logs(self):
+        message = 'E0907 18:00:00.123456 123 source.go:1] test error'
+        payload = line(message=message)
+        wrapped = f"18:00:00 GMT+0000 | {payload}"
+        client = FakeClient([[wrapped]])
+
+        self.assertEqual(collector.collect_node(client, NODE, {}, NOW), 1)
+        self.assertEqual(client.exported, [collector.normalize(payload, NODE, NOW)])
+        self.assertEqual(client.exported[0][2]["severityText"], "Error")
+
     def test_checkpoint_size_limit_does_not_export_or_advance(self):
         state = {}
         client = FakeClient([[line()]])
