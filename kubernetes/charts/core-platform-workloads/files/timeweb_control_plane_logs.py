@@ -42,8 +42,7 @@ def attribute(key, value):
 
 def normalize(line, node, observed, scope="k0scontroller.service"):
     fields = {}
-    pairs = () if PROVIDER_CLOCK.match(line) else FIELDS.findall(line)
-    for key, value in pairs:
+    for key, value in FIELDS.findall(line):
         if value.startswith('"'):
             try:
                 value = json.loads(value)
@@ -81,6 +80,11 @@ def normalize(line, node, observed, scope="k0scontroller.service"):
                     pass
             if candidates:
                 timestamp = min(candidates, key=lambda value: abs(value - observed))
+    if timestamp is None and PROVIDER_CLOCK.match(line):
+        # A wrapped structured entry uses its own timestamp; only raw stdout needs recovery.
+        fields = {}
+        message = line
+        level = "info"
     severity, text = LEVELS.get(level, LEVELS["info"])
     attrs = [attribute("alert_owner", "core-platform"), attribute("log.source", "timeweb-api"),
              attribute("timeweb.log.scope", scope)]
