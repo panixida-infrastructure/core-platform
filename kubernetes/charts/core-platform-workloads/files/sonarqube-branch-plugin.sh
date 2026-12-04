@@ -13,7 +13,8 @@ if [ "$BRANCH_PLUGIN_ENABLED" = true ]; then
   wget -q -O "$temporary_directory/webapp.zip" "$BRANCH_PLUGIN_WEBAPP_URL"
   printf '%s  %s\n' "$BRANCH_PLUGIN_JAR_SHA256" "$temporary_directory/plugin.jar" | sha256sum -c -
   printf '%s  %s\n' "$BRANCH_PLUGIN_WEBAPP_SHA256" "$temporary_directory/webapp.zip" | sha256sum -c -
-  unzip -q "$temporary_directory/webapp.zip" -d "$web_directory"
+  # The web volume survives retries of this init container in the same Pod.
+  unzip -oq "$temporary_directory/webapp.zip" -d "$web_directory"
   chmod -R 755 "$web_directory"
   chown -R 1000:0 "$web_directory"
 fi
