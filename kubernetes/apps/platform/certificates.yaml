@@ -185,3 +185,17 @@ spec:
   issuerRef:
     name: letsencrypt-production
     kind: ClusterIssuer
+
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: universal-parser-panixida-ru
+  namespace: envoy-gateway-system
+spec:
+  secretName: universal-parser-panixida-ru-tls
+  dnsNames:
+    - universal-parser.panixida.ru
+  issuerRef:
+    name: letsencrypt-production
+    kind: ClusterIssuer

@@ -167,6 +167,20 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
+    - name: universal-parser-demo-https
+      protocol: HTTPS
+      port: 443
+      hostname: "universal-parser.panixida.ru"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: universal-parser-panixida-ru-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: universal-parser-demo
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
