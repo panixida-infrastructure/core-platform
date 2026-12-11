@@ -11,6 +11,7 @@ resources:
   - applications/tactical-heroes-admin-kargo.yaml
   - applications/telegram-alert-gateway.yaml
   - applications/telegram-alert-gateway-kargo.yaml
+  - applications/universal-parser-demo-gitops.yaml
   - platform/namespaces.yaml
   - platform/coredns.yaml
   - platform/envoy-gateway-config.yaml

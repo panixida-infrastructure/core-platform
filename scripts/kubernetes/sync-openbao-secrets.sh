@@ -471,3 +471,29 @@ keycloak_sso_client_secret="$(jq -n \
       KUBERNETES_OIDC_CLIENT_SECRET: required($sso; "HEADLAMP_OIDC_CLIENT_SECRET")
     }')"
 apply_secret_json identity keycloak-sso-client-secrets "$keycloak_sso_client_secret"
+
+kubectl create namespace universal-parser --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+kubectl label namespace universal-parser kargo.akuity.io/project=true --overwrite >/dev/null
+
+apply_argocd_repository_secret \
+  universal-parser-demo-repo \
+  https://github.com/tne-it/TNE.UniversalParser.WebApi.git \
+  "$github_secret"
+
+apply_kargo_repository_secret \
+  universal-parser \
+  universal-parser-git \
+  git \
+  https://github.com/tne-it/TNE.UniversalParser.WebApi.git \
+  x-access-token \
+  "$server_gh_pat"
+
+for component in backend frontend; do
+  apply_kargo_repository_secret \
+    universal-parser \
+    "universal-parser-$component-image" \
+    image \
+    "ghcr.io/tne-it/tne.universalparser.webapi/$component" \
+    "$registry_user" \
+    "$registry_token"
+done

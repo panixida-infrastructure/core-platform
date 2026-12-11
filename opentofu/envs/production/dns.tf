@@ -92,3 +92,10 @@ resource "twc_dns_rr" "tactical_heroes_admin_dev" {
   type    = "A"
   value   = var.kubernetes_gateway_public_ipv4
 }
+
+resource "twc_dns_rr" "universal_parser_demo" {
+  zone_id = data.twc_dns_zone.panixida_ru.id
+  name    = "universal-parser"
+  type    = "A"
+  value   = var.kubernetes_gateway_public_ipv4
+}
