@@ -1,6 +1,12 @@
 {
   "repositories": [
     {
+      "repository": "panixida-dotnet-core/analyzers",
+      "projectKey": "panixida-dotnet-core-analyzers",
+      "projectName": "PANiXiDA Core Analyzers",
+      "newCode": "PREVIOUS_VERSION"
+    },
+    {
       "repository": "panixida-dotnet-core/api-documentation",
       "projectKey": "panixida-dotnet-core-api-documentation",
       "projectName": "PANiXiDA Core API Documentation",
