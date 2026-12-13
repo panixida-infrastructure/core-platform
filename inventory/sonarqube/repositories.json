@@ -19,6 +19,12 @@
       "newCode": "PREVIOUS_VERSION"
     },
     {
+      "repository": "panixida-dotnet-core/architecture-tests",
+      "projectKey": "panixida-dotnet-core-architecture-tests",
+      "projectName": "PANiXiDA Core Architecture Tests",
+      "newCode": "PREVIOUS_VERSION"
+    },
+    {
       "repository": "panixida-dotnet-core/backend-code-generator",
       "projectKey": "panixida-dotnet-core-backend-code-generator",
       "projectName": "PANiXiDA Core Backend Code Generator",
