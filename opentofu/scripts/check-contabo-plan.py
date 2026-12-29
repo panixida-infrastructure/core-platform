@@ -57,12 +57,15 @@ def check_refresh(item):
     if moved and change.get("actions") == ["no-op"] and not fields:
         print("OpenTofu moved node a without modifying the instance.")
         return
-    if (address in NODES and change.get("actions") == ["update"] and before.get("id")
-            and before["id"] == after.get("id") and after.get("status") == "running"
-            and set(fields) <= {"status", "last_updated", "v_host_id", "mac_address", "ip_config"}):
+    allowed = {"status", "created_date"}
+    if not before.get("add_ons") and after.get("add_ons") == [{"id": "1501", "quantity": 1}]:
+        allowed.add("add_ons")
+    if (address in {*NODES, "contabo_instance.node_a"} and change.get("actions") == ["update"]
+            and before.get("id") and before["id"] == after.get("id") and after.get("status") == "running"
+            and set(fields) <= allowed):
         print("Refreshed provider metadata:", ", ".join(fields))
         return
-    raise SystemExit("Unexpected drift: " + ", ".join(fields))
+    raise SystemExit(f"Unexpected drift ({change.get('actions')}): " + ", ".join(fields))
 
 
 def verify(plan):

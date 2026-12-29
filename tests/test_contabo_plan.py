@@ -85,10 +85,12 @@ class ContaboPlanTests(unittest.TestCase):
         old = {"id": "123", "status": "installing"}
         guard.check_refresh({"address": address, "previous_address": "contabo_instance.node_a",
                              "change": {"before": old, "after": old, "actions": ["no-op"]}})
-        for values in ({"status": "running"}, {"status": "stopped"}, {"status": "running", "id": "456"},
+        refreshed = {"status": "running", "created_date": "today", "add_ons": [{"id": "1501", "quantity": 1}]}
+        for values in (refreshed, dict(refreshed, add_ons=[{"id": "other", "quantity": 1}]),
+                       {"status": "running"}, {"status": "stopped"}, {"status": "running", "id": "456"},
                        {"status": "running", "ssh_keys": [1]}):
             item = {"address": address, "change": {"before": old, "after": dict(old, **values), "actions": ["update"]}}
-            if values == {"status": "running"}:
+            if values in (refreshed, {"status": "running"}):
                 guard.check_refresh(item)
             else:
                 with self.assertRaises(SystemExit):
