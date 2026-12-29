@@ -14,6 +14,13 @@ table inet k0s_ingress {
 {% endif %}
         counter drop
     }
+{% if ipv4_only_egress | default(false) %}
+
+    chain public_output {
+        type filter hook output priority filter; policy accept;
+        oifname "{{ public_interface }}" ip6 daddr != { fe80::/10, ff00::/8 } ct state new counter reject with icmpv6 type no-route
+    }
+{% endif %}
 {% if peer_addresses %}
 
     chain host_to_service {
