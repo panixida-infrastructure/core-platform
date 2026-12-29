@@ -1,0 +1,39 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: longhorn
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  project: default
+  sources:
+    - repoURL: https://charts.longhorn.io
+      chart: longhorn
+      targetRevision: "1.13.1"
+      helm:
+        valuesObject:
+          preUpgradeChecker:
+            jobEnabled: false
+          csi:
+            kubeletRootDir: /var/lib/k0s/kubelet
+          persistence:
+            createStorageClass: false
+          defaultSettings:
+            defaultReplicaCount:
+              v1: "2"
+            replicaSoftAntiAffinity: false
+            allowVolumeCreationWithDegradedAvailability: false
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/apps-contabo/longhorn
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: longhorn-system
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

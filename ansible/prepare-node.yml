@@ -68,12 +68,13 @@
       changed_when: false
       when: not ansible_check_mode
 
-    - name: Load container networking modules on boot
+    - name: Load Kubernetes and storage modules on boot
       ansible.builtin.copy:
         dest: /etc/modules-load.d/k0s.conf
         content: |
           overlay
           br_netfilter
+          iscsi_tcp
         owner: root
         group: root
         mode: "0644"
@@ -83,8 +84,50 @@
       loop:
         - overlay
         - br_netfilter
+        - iscsi_tcp
       changed_when: false
       when: not ansible_check_mode
+
+    - name: Start the iSCSI initiator for Longhorn
+      ansible.builtin.systemd_service:
+        name: iscsid.service
+        enabled: true
+        state: started
+      when: not ansible_check_mode
+
+    - name: Check for multipathd
+      ansible.builtin.service_facts:
+
+    - name: Keep Longhorn iSCSI devices out of multipath
+      when: "'multipathd.service' in ansible_facts.services"
+      block:
+        - name: Create the multipath drop-in directory
+          ansible.builtin.file:
+            path: /etc/multipath/conf.d
+            state: directory
+            mode: "0755"
+
+        - name: Exclude the Longhorn V1 target
+          ansible.builtin.copy:
+            dest: /etc/multipath/conf.d/longhorn.conf
+            mode: "0644"
+            content: |
+              blacklist {
+                  device {
+                      vendor "^IET$"
+                      product "^VIRTUAL-DISK$"
+                  }
+              }
+          register: multipath_config
+
+        - name: Reload active multipath rules
+          ansible.builtin.systemd_service:
+            name: multipathd.service
+            state: reloaded
+          when:
+            - not ansible_check_mode
+            - multipath_config.changed
+            - ansible_facts.services['multipathd.service'].state == 'running'
 
     - name: Persist IPv4 forwarding for pod traffic
       ansible.builtin.copy:
