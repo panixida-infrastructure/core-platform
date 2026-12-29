@@ -17,7 +17,7 @@ TOFU_STATE_SECRET_KEY
 
 Choose the same `target` in `OpenTofu Plan` and `OpenTofu Apply`. The default
 `production` target uses Timeweb and requires `apply-production` for changes.
-The [Contabo pilot](../README.md#contabo) uses `target=contabo` on `main`
+The [Contabo environment](../opentofu/envs/contabo) uses `target=contabo` on `main`
 and requires `apply-contabo` for the paid order. Only Timeweb supports `skip_refresh`.
 
 With `target=production`, `OpenTofu Apply` reconciles these resources from `opentofu/envs/production`:

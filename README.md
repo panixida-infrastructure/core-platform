@@ -4,7 +4,7 @@ Source of truth for infrastructure automation.
 
 This repository starts with:
 
-- OpenTofu skeleton for Timeweb Cloud resources.
+- OpenTofu for Timeweb Cloud and Contabo.
 - Timeweb Managed Kubernetes provisioning.
 - A temporary Ansible and Docker Compose migration path for the old `infrastructure` server.
 - GitOps bootstrap for Kubernetes through Helm, Envoy Gateway, Argo CD, and Headlamp.
@@ -65,43 +65,8 @@ Shared organization values are expected to provide SSH and registry settings, th
 
 ## OpenTofu
 
-Run **OpenTofu Plan** or **OpenTofu Apply** manually and select the same
-`target` for both runs. Each target has its own state, credentials and
-concurrency group.
-
-| Target | Provider | Apply confirmation |
-| --- | --- | --- |
-| `production` (default) | Timeweb | `apply-production` |
-| `contabo` | Contabo | `apply-contabo` |
-
-### Contabo
-
-`opentofu/envs/contabo` plans one EU Cloud VPS 6 (`V154`, 200 GB SSD,
-one-month term) with Ubuntu 26.04 and an SSH public key for `admin`.
-The pilot uses the existing S3 backend with a separate, locked state key
-`core-platform/vps-pilot.tfstate`.
-
-The `contabo` jobs run only from `main` and share the `opentofu-contabo`
-concurrency group. The `contabo` GitHub environment holds
-`API_CLIENT_ID`, `API_CLIENT_SECRET`, `API_USERNAME`, `API_PASSWORD` and
-`SSH_PUBLIC_KEY` (one Ed25519 public key). Both workflows source
-[`provider-env.sh`](opentofu/envs/contabo/provider-env.sh) to map these names
-to the variables used by the provider and OpenTofu.
-Both jobs reuse `TOFU_STATE_ACCESS_KEY` and `TOFU_STATE_SECRET_KEY` for S3.
-
-1. Run **OpenTofu Plan** with `target=contabo`. The first plan should show only
-   `contabo_secret.admin_ssh` and `contabo_instance.node_a` to create.
-2. Check the current price, taxes and unpaid orders in Contabo.
-   **OpenTofu Apply** with `target=contabo` places a paid monthly order. Leave
-   `skip_refresh` off and type `apply-contabo` to confirm.
-   The job creates a fresh plan, checks the VPS
-   settings and looks for an existing server with the same display name.
-   It applies that saved plan on the same runner and removes it on exit.
-
-The pilot rejects updates, replacements and deletes. Changing the image or SSH
-key IDs can trigger a reinstall even with `prevent_destroy`. If an order fails
-or times out, check Contabo and reconcile state before a new run. A pending
-order may not appear in the instance list yet. Re-running the old job is blocked.
+- [Timeweb Cloud](opentofu/envs/production) — `production` (default)
+- [Contabo](opentofu/envs/contabo) — `contabo`
 
 ### Timeweb production
 
