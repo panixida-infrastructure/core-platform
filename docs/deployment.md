@@ -15,26 +15,12 @@ TOFU_STATE_SECRET_KEY
 
 ## Self-managed Kubernetes
 
-[Kubernetes Node Plan](../.github/workflows/kubernetes-node-plan.yml) runs manually
-from `main` in the `contabo` environment. It checks [host preparation](../ansible/prepare-node.yml)
-with Ansible and previews [one combined controller and worker](../kubernetes/k0s/contabo.yaml)
-with k0sctl. The cluster uses etcd and can grow beyond one node.
+Run [Kubernetes Node Plan](../.github/workflows/kubernetes-node-plan.yml) from `main`
+to preview changes on the Contabo VPS with [Ansible](../ansible/prepare-node.yml)
+and [k0sctl](../kubernetes/k0s/contabo.yaml).
 
-Both tools connect as `ubuntu` with passwordless sudo. On the first node, Contabo
-reports `admin` in the provisioning API, but only `ubuntu` has the provisioned key
-for interactive SSH access.
-
-Before the first run, verify the server's Ed25519 host key through the provider
-console with `cat /etc/ssh/ssh_host_ed25519_key.pub`. Set the `SSH_KNOWN_HOSTS`
-secret in the `contabo` GitHub environment to one line `<IPv4> ssh-ed25519 <base64>`
-without the comment. This key identifies the server. The workflow also checks the
-organization's `SERVER_SSH_PRIVATE_KEY` against the provisioned `SSH_PUBLIC_KEY`.
-
-PR checks run on the disposable GitHub runner without VPS credentials. The manual
-plan connects over SSH. Ansible uses `--check` and k0sctl uses `--dry-run`, which
-can stage temporary files on the node. Neither installs the cluster. Review host
-firewall rules and private node networking before enabling installation.
-The existing `Kubernetes Bootstrap` workflow targets Timeweb only.
+Store the verified host key entry (`<IPv4> ssh-ed25519 <base64>`) in the
+`SSH_KNOWN_HOSTS` secret of the `contabo` environment.
 
 ## OpenTofu
 
