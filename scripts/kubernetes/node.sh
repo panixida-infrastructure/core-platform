@@ -66,7 +66,7 @@ node_kubectl() {
 
 if [[ "$1" == bootstrap ]]; then
   node_kubectl wait --for=condition=Ready node/panixida-k0s-a --timeout=60s
-  node_kubectl apply -f - < kubernetes/bootstrap/contabo/argocd.yaml
+  node_kubectl apply -f - < kubernetes/apps-contabo/argocd.yaml
   node_kubectl -n kube-system wait chart.helm.k0sproject.io/argo-cd \
     --for=jsonpath='{.status.releaseName}'=argo-cd --timeout=11m
   node_kubectl -n argocd rollout status statefulset/argo-cd-argocd-application-controller --timeout=2m

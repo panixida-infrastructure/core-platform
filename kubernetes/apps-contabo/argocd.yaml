@@ -3,6 +3,8 @@ kind: Chart
 metadata:
   name: argo-cd
   namespace: kube-system
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   chartName: argo/argo-cd
   version: "10.20.14"

@@ -27,10 +27,13 @@ Only SSH, ICMP and DHCP replies are allowed inbound on the public interface.
 Store the verified host key entry (`<IPv4> ssh-ed25519 <base64>`) in the
 `SSH_KNOWN_HOSTS` secret of the `contabo` environment.
 
-Run [Kubernetes GitOps Bootstrap](../.github/workflows/kubernetes-gitops-bootstrap.yml)
-on `main` with `bootstrap-argocd`. k0s installs Argo CD with an internal service.
-The [Contabo root](../kubernetes/bootstrap/contabo/argocd-root.yaml) syncs only
-[`kubernetes/apps-contabo`](../kubernetes/apps-contabo) from `main`.
+The [Contabo root](../kubernetes/bootstrap/contabo/argocd-root.yaml) syncs
+[Argo CD's own k0s Chart](../kubernetes/apps-contabo/argocd.yaml) from `main`.
+Edit its version or values in Git for routine upgrades.
+
+For initial setup or recovery, run [Kubernetes GitOps Bootstrap](../.github/workflows/kubernetes-gitops-bootstrap.yml)
+on `main` with `bootstrap-argocd`. It applies the same Chart over SSH before creating
+the root application. Revert a broken Chart in `main` before recovery.
 
 ## OpenTofu
 

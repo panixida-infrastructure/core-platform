@@ -112,8 +112,12 @@ jobs:
           set -euo pipefail
           root="$(yq '.spec.source.path' kubernetes/bootstrap/contabo/argocd-root.yaml)"
           test "$root" = kubernetes/apps-contabo
-          kubectl kustomize "$root" >/dev/null
-          chart=kubernetes/bootstrap/contabo/argocd.yaml
+          chart="$root/argocd.yaml"
+          kubectl kustomize "$root" | yq -o=json '.' | jq -es --argjson chart "$(yq -o=json '.' "$chart")" '
+            map(select(.kind == "Chart" and .metadata.name == "argo-cd")) == [$chart]
+            and $chart.metadata.namespace == "kube-system"
+            and $chart.metadata.annotations["argocd.argoproj.io/sync-options"] == "Prune=false,Delete=false"
+          ' >/dev/null
           name="$(yq '.spec.chartName' "$chart")"
           yq '.spec.values' "$chart" | helm template argo-cd "${name#*/}" \
             --repo "$(yq '.spec.repository.url' "$chart")" --version "$(yq '.spec.version' "$chart")" \

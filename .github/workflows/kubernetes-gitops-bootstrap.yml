@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: Type bootstrap-argocd to install Argo CD and its root application
+        description: Type bootstrap-argocd to install or recover Argo CD and its root application
         required: true
         type: string
 
@@ -27,7 +27,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Argo CD and sync the Contabo root
+      - name: Bootstrap Argo CD and sync the Contabo root
         env:
           CONFIRM: ${{ inputs.confirm }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
