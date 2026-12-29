@@ -19,7 +19,7 @@ spec:
           UserKnownHostsFile: "${NODE_SSH_DIR}/known_hosts"
           GlobalKnownHostsFile: /dev/null
   k0s:
-    version: v1.36.8+k0s.0
+    version: v1.37.4+k0s.0
     config:
       apiVersion: k0s.k0sproject.io/v1beta1
       kind: ClusterConfig
