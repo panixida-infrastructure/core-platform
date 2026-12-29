@@ -115,4 +115,4 @@ jobs:
           SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
         run: |
           source ./provider-env.sh
-          tofu plan -input=false -lock-timeout=60s -no-color
+          bash ../../scripts/contabo-servers.sh plan

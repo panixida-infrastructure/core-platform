@@ -12,7 +12,7 @@ on:
           - production
           - contabo
       confirm:
-        description: Type apply-production for Timeweb or apply-contabo for the paid monthly VPS order
+        description: Type apply-production for Timeweb or apply-contabo for paid monthly VPS orders
         required: true
         type: string
       skip_refresh:
@@ -193,9 +193,4 @@ jobs:
         run: |
           set -euo pipefail
           source ./provider-env.sh
-          umask 077
-          plan="$RUNNER_TEMP/servers.tfplan"
-          trap 'rm -f -- "$plan"' EXIT
-          tofu plan -input=false -lock-timeout=60s -no-color -out="$plan"
-          tofu show -json "$plan" | python3 -B ../../scripts/check-vps-pilot-plan.py
-          tofu apply -input=false -lock-timeout=60s -no-color "$plan"
+          bash ../../scripts/contabo-servers.sh apply

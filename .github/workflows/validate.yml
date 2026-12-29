@@ -54,7 +54,7 @@ jobs:
       - name: Validate
         run: tofu validate
 
-      - name: Validate Contabo VPS pilot without credentials
+      - name: Validate Contabo nodes without credentials
         working-directory: opentofu/envs/contabo
         run: |
           tofu init -backend=false -input=false -lockfile=readonly

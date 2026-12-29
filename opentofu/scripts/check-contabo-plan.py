@@ -6,10 +6,10 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 
-NODE = "contabo_instance.node_a"
+NODE = "contabo_instance.node"
+NODES = {f'{NODE}["{suffix}"]': f"panixida-k0s-{suffix}" for suffix in "abc"}
 KEY = "contabo_secret.admin_ssh"
 EXPECTED = {
-    "display_name": "panixida-k0s-a",
     "product_id": "V154",
     "period": 1,
     "region": "EU",
@@ -30,7 +30,7 @@ def request(host, method, path, headers, body=None):
         connection.close()
 
 
-def ensure_instance_absent():
+def ensure_instance_absent(name):
     form = urlencode({
         "grant_type": "password",
         "client_id": os.environ["CNTB_OAUTH2_CLIENT_ID"],
@@ -40,7 +40,7 @@ def ensure_instance_absent():
     })
     token = request("auth.contabo.com", "POST", "/auth/realms/contabo/protocol/openid-connect/token",
                     {"Content-Type": "application/x-www-form-urlencoded"}, form)["access_token"]
-    query = urlencode({"displayName": EXPECTED["display_name"], "size": 1})
+    query = urlencode({"displayName": name, "size": 1})
     result = request("api.contabo.com", "GET", "/v1/compute/instances?" + query,
                      {"Authorization": "Bearer " + token, "x-request-id": str(uuid4())})
     if result["data"] != [] or result["_pagination"]["totalElements"] != 0:
@@ -49,27 +49,37 @@ def ensure_instance_absent():
 
 def verify(plan):
     if plan.get("resource_drift"):
-        raise SystemExit("Pilot state has drifted. Review it before ordering.")
+        raise SystemExit("Contabo state has drifted. Review it before ordering.")
     managed = [item for item in plan["resource_changes"] if item["mode"] == "managed"]
     changes = {item["address"]: item["change"] for item in managed}
-    if len(managed) != 2 or set(changes) != {NODE, KEY}:
-        raise SystemExit("Expected only the pilot VPS and SSH key.")
-    if all(change["actions"] == ["no-op"] for change in changes.values()):
-        return
-    if changes[NODE]["actions"] != ["create"] or changes[KEY]["actions"] not in (["create"], ["no-op"]):
-        raise SystemExit("Updates, replacements and deletions require separate review.")
-    instance = changes[NODE]["after"]
-    if any(instance.get(key) != value for key, value in EXPECTED.items()):
-        raise SystemExit("The VPS configuration differs from the approved pilot.")
-    if changes[KEY]["after"]["type"] != "ssh":
-        raise SystemExit("The pilot only accepts an SSH key.")
+    if len(managed) != len(NODES) + 1 or set(changes) != {*NODES, KEY}:
+        raise SystemExit("Expected exactly three VPS instances and the SSH key.")
+    if changes[KEY]["actions"] != ["no-op"] or changes[KEY]["after"]["type"] != "ssh":
+        raise SystemExit("The existing SSH key must remain unchanged.")
     resources = plan["configuration"]["root_module"]["resources"]
     config = next(item["expressions"] for item in resources if item["address"] == NODE)
     if KEY + ".id" not in config.get("ssh_keys", {}).get("references", []):
-        raise SystemExit("Expected the pilot administrator SSH key.")
+        raise SystemExit("Expected the cluster administrator SSH key.")
     if {"add_ons", "license", "root_password", "existing_instance_id", "user_data"} & config.keys():
         raise SystemExit("Unexpected VPS options. Review the configuration.")
-    ensure_instance_absent()
+    orders = []
+    for address, name in NODES.items():
+        change = changes[address]
+        if change["actions"] == ["no-op"]:
+            if change["after"]["display_name"] != name:
+                raise SystemExit("Unexpected node identity.")
+            continue
+        if change["actions"] != ["create"] or name == "panixida-k0s-a":
+            raise SystemExit("Only creation of nodes b and c is allowed.")
+        expected = dict(EXPECTED, display_name=name, ssh_keys=[int(changes[KEY]["after"]["id"])])
+        if any(change["after"].get(k) != v for k, v in expected.items()):
+            raise SystemExit("Unexpected monthly VPS configuration or administrator key.")
+        orders.append(name)
+
+    for name in orders:
+        ensure_instance_absent(name)
+        print(f"Create {name}: Cloud VPS 6, EU, Ubuntu 26.04, monthly.")
+    print(f"Plan: {len(orders)} to add, 0 to change, 0 to destroy. Node a and SSH key unchanged.")
 
 
 if __name__ == "__main__":
