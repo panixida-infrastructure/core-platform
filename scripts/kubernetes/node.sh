@@ -68,3 +68,14 @@ node_ssh() {
 node_ssh 'sudo -n systemctl is-active --quiet k0s-ingress && sudo -n nft list chain inet k0s_ingress public_ingress >/dev/null'
 k0sctl apply --config kubernetes/k0s/contabo.yaml
 node_ssh 'sudo -n bash -se' < scripts/kubernetes/verify-node.sh
+
+python3 - <<'PY'
+import os
+import socket
+
+try:
+    with socket.create_connection((os.environ["NODE_IP"], 6443), timeout=5):
+        raise SystemExit("Kubernetes API is reachable on the public interface")
+except (TimeoutError, ConnectionRefusedError):
+    print("Kubernetes API is unreachable from the runner")
+PY
