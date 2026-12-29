@@ -4,7 +4,7 @@ Source of truth for infrastructure automation.
 
 This repository starts with:
 
-- OpenTofu skeleton for Timeweb Cloud resources.
+- OpenTofu for Timeweb Cloud and Contabo.
 - Timeweb Managed Kubernetes provisioning.
 - A temporary Ansible and Docker Compose migration path for the old `infrastructure` server.
 - GitOps bootstrap for Kubernetes through Helm, Envoy Gateway, Argo CD, and Headlamp.
@@ -64,6 +64,11 @@ Repository-specific values:
 Shared organization values are expected to provide SSH and registry settings, the same way as the existing platform repositories.
 
 ## OpenTofu
+
+- [Timeweb Cloud](opentofu/envs/production) — `production` (default)
+- [Contabo](opentofu/envs/contabo) — `contabo`
+
+### Timeweb production
 
 OpenTofu is wired for the Timeweb Cloud provider:
 
@@ -131,7 +136,7 @@ vmalert routes capacity, availability, persistence and collection alerts to the
 `core-platform` Telegram topic. See [the Valkey monitoring runbook](docs/valkey-monitoring.md)
 for credentials, thresholds, source limitations and verification.
 To deploy, merge the configuration and run `OpenTofu Apply` with
-`confirm=apply-production`. Re-running it also repeats the connectivity checks.
+`target=production` and `confirm=apply-production`. Re-running it also repeats the connectivity checks.
 Upgrading the tariff restarts the managed service; do not rotate the create-only
 admin password or change the engine type in place (replacement is protected).
 
@@ -154,8 +159,8 @@ Do not commit real tokens or state. In GitHub Actions, `secrets.TIMEWEB_TOKEN` i
 Manual workflows:
 
 - `OpenTofu Import Existing Infra` imports known Timeweb resources into remote state using `tofu import`, then shows drift.
-- `OpenTofu Plan` runs an authoritative plan against the S3-backed state.
-- `OpenTofu Apply` applies the current production configuration after an explicit confirmation string.
+- `OpenTofu Plan` plans the selected target against its S3-backed state.
+- `OpenTofu Apply` applies the selected target after checking its confirmation string.
 - `Kubernetes Bootstrap` installs the first Kubernetes controllers and applies the Argo CD root app.
 - `Kubernetes Secrets Sync` copies OpenBao-backed runtime secrets into Kubernetes `Secret` objects for the migrated workloads.
 - `Ansible Bootstrap` applies server bootstrap through SSH.

@@ -15,7 +15,12 @@ TOFU_STATE_SECRET_KEY
 
 ## OpenTofu
 
-The manual `OpenTofu Apply` workflow reconciles Timeweb resources from `opentofu/envs/production`:
+Choose the same `target` in `OpenTofu Plan` and `OpenTofu Apply`. The default
+`production` target uses Timeweb and requires `apply-production` for changes.
+The [Contabo environment](../opentofu/envs/contabo) uses `target=contabo` on `main`
+and requires `apply-contabo` for the paid order. Only Timeweb supports `skip_refresh`.
+
+With `target=production`, `OpenTofu Apply` reconciles these resources from `opentofu/envs/production`:
 
 ```text
 core-platform-network       Timeweb VPC in MSK-1
