@@ -129,6 +129,31 @@ jobs:
             --repo "$(yq '.spec.repository.url' "$chart")" --version "$(yq '.spec.version' "$chart")" \
             --namespace argocd -f - >/dev/null
 
+      - name: Validate Contabo Envoy Gateway
+        run: |
+          set -euo pipefail
+          app="$(kubectl kustomize kubernetes/apps-contabo | yq 'select(.kind == "Application" and .metadata.name == "envoy-gateway")')"
+          namespace="$(yq '.spec.destination.namespace' <<< "$app")"
+          test "$namespace" = envoy-gateway-system
+          version="$(yq '.spec.k0s.version | split("+")[0]' kubernetes/k0s/contabo.yaml)"
+          source="$(yq '.spec.sources[0]' <<< "$app")"
+          yq '.helm.valuesObject' <<< "$source" | helm template envoy-gateway \
+            "oci://$(yq '.repoURL' <<< "$source")/$(yq '.chart' <<< "$source")" \
+            --version "$(yq '.targetRevision' <<< "$source")" --namespace "$namespace" \
+            --kube-version "$version" --include-crds -f - | yq -o=json '.' | jq -es '
+              any(.kind == "Deployment" and .metadata.name == "envoy-gateway" and .spec.replicas == 2)
+              and any(.kind == "CustomResourceDefinition" and .metadata.name == "gateways.gateway.networking.k8s.io")
+              and any(.kind == "CustomResourceDefinition" and .metadata.name == "envoyproxies.gateway.envoyproxy.io")
+            ' >/dev/null
+          path="$(yq '.spec.sources[1].path' <<< "$app")"
+          yq -o=json '.' "$path"/*.yaml | jq -es --arg ns "$namespace" '
+            any(.kind == "EnvoyProxy" and .metadata.namespace == $ns and
+              .spec.provider.kubernetes.envoyService.type == "ClusterIP" and .spec.provider.kubernetes.envoyDeployment.replicas == 3)
+            and any(.kind == "GatewayClass" and .metadata.name == "envoy" and .spec.parametersRef.namespace == $ns)
+            and any(.kind == "Gateway" and .metadata.name == "core-platform" and .spec.gatewayClassName == "envoy"
+              and .metadata.namespace == $ns and any(.spec.listeners[]; .name == "http" and .port == 80))
+          ' >/dev/null
+
       - name: Validate Longhorn and Contabo storage classes
         run: |
           set -euo pipefail
