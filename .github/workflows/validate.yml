@@ -78,7 +78,7 @@ jobs:
           ansible-playbook -i localhost, -c local --check ansible/prepare-node.yml
           ansible localhost -c local -m ansible.builtin.template \
             -a "src=ansible/templates/k0s-ingress.nft.j2 dest=$RUNNER_TEMP/ingress.nft" \
-            -e '{"public_interface":"eth0","peer_addresses":["192.0.2.2","192.0.2.3"]}'
+            -e '{"public_interface":"eth0","private_address":"10.77.0.1","peer_addresses":["192.0.2.2","192.0.2.3"]}'
           sudo nft --check --file "$RUNNER_TEMP/ingress.nft"
           systemd-analyze verify ansible/files/k0s-ingress.service
 

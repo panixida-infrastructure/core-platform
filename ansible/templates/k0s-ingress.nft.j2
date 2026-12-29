@@ -14,4 +14,11 @@ table inet k0s_ingress {
 {% endif %}
         counter drop
     }
+{% if peer_addresses %}
+
+    chain host_to_service {
+        type nat hook postrouting priority srcnat - 10; policy accept;
+        oifname "tun-*" meta iif 0 ct status dnat ct original ip daddr 10.96.0.0/12 counter snat ip to {{ private_address }}
+    }
+{% endif %}
 }
