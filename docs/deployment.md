@@ -25,8 +25,8 @@ reports `admin` in the provisioning API, but only `ubuntu` has the provisioned k
 for interactive SSH access.
 
 Before the first run, verify the server's Ed25519 host key through the provider
-console with `cat /etc/ssh/ssh_host_ed25519_key.pub`. Set the environment variable
-`SSH_KNOWN_HOSTS` in GitHub Actions to a single line `<IPv4> ssh-ed25519 <base64>`
+console with `cat /etc/ssh/ssh_host_ed25519_key.pub`. Set the `SSH_KNOWN_HOSTS`
+secret in the `contabo` GitHub environment to one line `<IPv4> ssh-ed25519 <base64>`
 without the comment. This key identifies the server. The workflow also checks the
 organization's `SERVER_SSH_PRIVATE_KEY` against the provisioned `SSH_PUBLIC_KEY`.
 
