@@ -72,9 +72,17 @@ volume for manual recovery or cleanup. A local volume stays on its original node
 ### Contabo PostgreSQL
 
 The [CloudNativePG application](../kubernetes/apps-contabo/cloudnative-pg.yaml)
-installs the operator and CRDs in the Contabo cluster. The two operator pods
-elect a leader. PostgreSQL clusters and their replication settings are managed
-separately. Verify the operator with `kubectl -n cnpg-system rollout status deployment/cloudnative-pg`.
+installs the operator and CRDs. A separate [PostgreSQL application](../kubernetes/apps-contabo/postgresql.yaml)
+creates the [cluster](../kubernetes/apps-contabo/postgresql/cluster.yaml) with one
+local volume per node. Use `postgres-rw.postgresql.svc` for writes over TLS.
+
+After sync, check `kubectl -n postgresql get cluster,pods,pvc -o wide`.
+On the primary, `SELECT state, sync_state FROM pg_stat_replication;` should show
+two streaming standbys, one `sync` and one `potential`. Commits wait for one
+standby. If both are unavailable, writes wait. Automatic promotion requires
+failover quorum.
+
+Verify off-site backup and restore before migrating Timeweb data.
 
 ## OpenTofu
 
