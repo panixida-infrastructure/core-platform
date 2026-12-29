@@ -84,6 +84,21 @@ failover quorum.
 
 Verify off-site backup and restore before migrating Timeweb data.
 
+### Contabo Valkey
+
+The [Valkey application](../kubernetes/apps-contabo/valkey.yaml) runs a primary
+and one asynchronous replica on separate nodes with local volumes. Three
+Sentinels elect a primary with a quorum of two. Failover can lose recent writes.
+
+Argo CD creates `valkey-credentials` on first sync and preserves it on subsequent
+syncs. Keep it with the cluster. cert-manager issues the internal TLS certificate.
+Ingress is limited to Valkey and Sentinel pods. Add client ACLs and ingress rules
+before connecting applications.
+
+Check `kubectl -n valkey get sts,pods,pvc,pdb -o wide`. Query
+`valkey-sentinel.valkey.svc:26379` over TLS for primary set `valkey`.
+The `valkey` service routes to both instances and is unsafe for writes.
+
 ## OpenTofu
 
 Choose the same `target` in `OpenTofu Plan` and `OpenTofu Apply`. The default

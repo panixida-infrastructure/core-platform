@@ -8,3 +8,4 @@ resources:
   - knative-serving.yaml
   - longhorn.yaml
   - postgresql.yaml
+  - valkey.yaml

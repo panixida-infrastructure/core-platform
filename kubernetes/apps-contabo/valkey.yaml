@@ -1,0 +1,102 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: valkey
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  sources:
+    - repoURL: https://valkey.io/valkey-helm/
+      chart: valkey
+      targetRevision: "1.1.1"
+      helm:
+        valuesObject:
+          replica:
+            enabled: true
+            replicas: 2
+            replicationUser: replicator
+          persistence:
+            enabled: true
+            storageClass: longhorn-local
+            size: 2Gi
+          resources:
+            requests: &valkeyResources
+              cpu: 500m
+              memory: 512Mi
+            limits: *valkeyResources
+          extraConfig: |
+            maxmemory 256mb
+            maxmemory-policy noeviction
+            appendonly yes
+            tls-auto-reload-interval 3600
+          tls:
+            enabled: true
+            existingSecret: valkey-tls
+            serverPublicKey: tls.crt
+            serverKey: tls.key
+          auth:
+            enabled: true
+            usersExistingSecret: valkey-credentials
+            aclUsers:
+              default:
+                permissions: "+ping +info +role"
+              replicator:
+                permissions: >-
+                  ~* &* +multi +exec +ping +info +role +subscribe +publish +slaveof
+                  +replicaof +config|rewrite +client +failover +script|kill +psync +replconf
+          affinity:
+            podAntiAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: valkey
+                      app.kubernetes.io/instance: valkey
+          podDisruptionBudget: &budget
+            enabled: true
+            maxUnavailable: 1
+          sentinel:
+            enabled: true
+            replicas: 3
+            quorum: 2
+            masterSet: valkey
+            existingSecret: valkey-credentials
+            extraConfig: |
+              tls-auto-reload-interval 3600
+            resources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+              limits:
+                memory: 64Mi
+            affinity:
+              podAntiAffinity:
+                requiredDuringSchedulingIgnoredDuringExecution:
+                  - topologyKey: kubernetes.io/hostname
+                    labelSelector:
+                      matchLabels:
+                        app.kubernetes.io/name: valkey-sentinel
+                        app.kubernetes.io/instance: valkey
+            podDisruptionBudget: *budget
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/apps-contabo/valkey
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: valkey
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m

@@ -1,0 +1,55 @@
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: valkey-bootstrap
+  namespace: valkey
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: valkey-ca
+  namespace: valkey
+spec:
+  isCA: true
+  commonName: valkey-ca
+  secretName: valkey-ca
+  duration: 87600h
+  issuerRef:
+    name: valkey-bootstrap
+  privateKey:
+    rotationPolicy: Never
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: valkey-ca
+  namespace: valkey
+spec:
+  ca:
+    secretName: valkey-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: valkey-tls
+  namespace: valkey
+spec:
+  secretName: valkey-tls
+  issuerRef:
+    name: valkey-ca
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+    - client auth
+  dnsNames:
+    - valkey.valkey.svc
+    - valkey.valkey.svc.cluster.local
+    - valkey-read.valkey.svc
+    - valkey-read.valkey.svc.cluster.local
+    - valkey-sentinel.valkey.svc
+    - valkey-sentinel.valkey.svc.cluster.local
+    - "*.valkey-headless.valkey.svc.cluster.local"
+    - "*.valkey-sentinel-hl.valkey.svc.cluster.local"
