@@ -1,0 +1,19 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: valkey
+  namespace: valkey
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: valkey
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: valkey
+      ports:
+        - port: 6379
+        - port: 26379
