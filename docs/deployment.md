@@ -42,6 +42,11 @@ The `core-platform` HTTP listener accepts routes from `envoy-gateway-system` and
 
 After sync, check the gateway with `kubectl -n envoy-gateway-system wait gateway/core-platform --for=condition=Programmed --timeout=5m`.
 
+[cert-manager](../kubernetes/apps-contabo/cert-manager.yaml) uses the Gateway API CRDs
+installed by Envoy Gateway. During recovery, if the controller starts before those
+CRDs are established, restart it with `kubectl -n cert-manager rollout restart deployment/cert-manager`
+once they are ready.
+
 [Knative Serving](../kubernetes/apps-contabo/knative-serving/kustomization.yaml) uses
 Gateway API and supports scale-to-zero. Both gateway entries point to the same
 internal ClusterIP. Move cluster-local routes to a separate internal gateway before
