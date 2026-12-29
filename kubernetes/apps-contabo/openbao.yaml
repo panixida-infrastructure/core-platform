@@ -1,0 +1,110 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: openbao
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  sources:
+    - repoURL: https://openbao.github.io/openbao-helm
+      chart: openbao
+      targetRevision: "0.30.9"
+      helm:
+        valuesObject:
+          global:
+            tlsDisable: false
+          injector:
+            enabled: false
+          server:
+            podManagementPolicy: Parallel
+            updateStrategyType: RollingUpdate
+            configAnnotation: true
+            authDelegator:
+              enabled: false
+            serviceAccount:
+              serviceDiscovery:
+                enabled: false
+            service:
+              publishNotReadyAddresses: false
+              active:
+                enabled: false
+              standby:
+                enabled: false
+            networkPolicy:
+              enabled: true
+              ingress: []
+            readinessProbe:
+              path: "/v1/sys/health?standbyok=true&uninitcode=204"
+            resources:
+              requests:
+                cpu: 100m
+                memory: 256Mi
+              limits:
+                memory: 512Mi
+            dataStorage:
+              enabled: true
+              storageClass: longhorn-local
+              size: 2Gi
+            persistentVolumeClaimRetentionPolicy:
+              whenScaled: Retain
+              whenDeleted: Retain
+            volumes:
+              - name: tls
+                secret:
+                  secretName: openbao-tls
+                  defaultMode: 0440
+            volumeMounts:
+              - name: tls
+                mountPath: /openbao/tls
+                readOnly: true
+            extraEnvironmentVars:
+              BAO_CACERT: /openbao/tls/ca.crt
+            ha:
+              enabled: true
+              replicas: 3
+              apiAddr: "https://$(BAO_K8S_POD_NAME).openbao-internal.secrets.svc.cluster.local:8200"
+              clusterAddr: "https://$(BAO_K8S_POD_NAME).openbao-internal.secrets.svc.cluster.local:8201"
+              disruptionBudget:
+                enabled: true
+                maxUnavailable: 1
+              raft:
+                enabled: true
+                setNodeId: true
+                config: |
+                  disable_mlock = true
+                  ui = false
+
+                  listener "tcp" {
+                    address = "0.0.0.0:8200"
+                    cluster_address = "0.0.0.0:8201"
+                    tls_disable = false
+                    tls_cert_file = "/openbao/tls/tls.crt"
+                    tls_key_file = "/openbao/tls/tls.key"
+                    tls_auto_reload = true
+                  }
+
+                  storage "raft" {
+                    path = "/openbao/data"
+                  }
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/apps-contabo/openbao
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: secrets
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m

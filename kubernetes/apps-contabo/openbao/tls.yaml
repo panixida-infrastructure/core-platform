@@ -1,0 +1,54 @@
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: openbao-bootstrap
+  namespace: secrets
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: openbao-ca
+  namespace: secrets
+spec:
+  isCA: true
+  commonName: openbao-ca
+  secretName: openbao-ca
+  duration: 87600h
+  issuerRef:
+    name: openbao-bootstrap
+  privateKey:
+    rotationPolicy: Never
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: openbao-ca
+  namespace: secrets
+spec:
+  ca:
+    secretName: openbao-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: openbao-tls
+  namespace: secrets
+spec:
+  secretName: openbao-tls
+  issuerRef:
+    name: openbao-ca
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+  ipAddresses:
+    - "127.0.0.1"
+  dnsNames:
+    - openbao
+    - openbao.secrets
+    - openbao.secrets.svc
+    - openbao.secrets.svc.cluster.local
+    - openbao-internal.secrets.svc.cluster.local
+    - "*.openbao-internal.secrets.svc.cluster.local"

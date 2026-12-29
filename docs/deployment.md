@@ -99,6 +99,21 @@ Check `kubectl -n valkey get sts,pods,pvc,pdb -o wide`. Query
 `valkey-sentinel.valkey.svc:26379` over TLS for primary set `valkey`.
 The `valkey` service routes to both instances and is unsafe for writes.
 
+### Contabo OpenBao
+
+The [OpenBao application](../kubernetes/apps-contabo/openbao.yaml) stages three
+Raft servers on separate nodes with local volumes and TLS. NetworkPolicy blocks
+incoming pod traffic until migration.
+Check `kubectl -n secrets get pods,pvc,pdb,certificate -o wide`. Readiness accepts
+uninitialized servers until migration. There is no Raft quorum yet.
+
+Keep the target uninitialized. Do not run `bao operator init`. At cutover, stop
+both deployments and [migrate storage](https://openbao.org/docs/commands/operator/migrate/)
+to the volume for `openbao-0` using its node ID and cluster address. Before
+restart, configure the existing seal on all servers, allow peer traffic on
+8200/8201, enable TLS `retry_join` and remove `uninitcode=204`. Verify three Raft
+voters before admitting clients.
+
 ## OpenTofu
 
 Choose the same `target` in `OpenTofu Plan` and `OpenTofu Apply`. The default
