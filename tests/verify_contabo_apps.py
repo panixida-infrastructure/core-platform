@@ -88,6 +88,24 @@ class ContaboApps(unittest.TestCase):
             self.assertNotIn(doc["kind"], ("Gateway", "GatewayClass"))
             self.assertNotEqual(doc.get("spec", {}).get("type"), "LoadBalancer")
 
+    def test_knative_webhook_rules(self):
+        app = "knative-serving"
+        spec = self.apps[app]["spec"]
+        self.assertIn("RespectIgnoreDifferences=true", spec["syncPolicy"]["syncOptions"])
+        expected = {
+            "MutatingWebhookConfiguration": "webhook.serving.knative.dev",
+            "ValidatingWebhookConfiguration": "validation.webhook.serving.knative.dev",
+        }
+        self.assertCountEqual(spec["ignoreDifferences"], [
+            {"group": "admissionregistration.k8s.io", "kind": kind, "name": name,
+             "jsonPointers": ["/webhooks/0/rules"]}
+            for kind, name in expected.items()
+        ])
+        for kind, name in expected.items():
+            webhook, = self.resource(app, kind, name)["webhooks"]
+            self.assertEqual(webhook["name"], name)
+            self.assertTrue(webhook["rules"])
+
     def test_longhorn(self):
         app = "longhorn"
         self.assertEqual(self.apps[app]["spec"]["destination"]["namespace"], "longhorn-system")
