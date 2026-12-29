@@ -76,12 +76,16 @@ jobs:
       - name: Check node preparation on the runner
         run: |
           ansible-playbook -i localhost, -c local --check ansible/prepare-node.yml
-          for ipv4_only in false true; do
-            ansible localhost -c local -m ansible.builtin.template \
-              -a "src=ansible/templates/k0s-ingress.nft.j2 dest=$RUNNER_TEMP/ingress.nft" \
-              -e '{"public_interface":"eth0","private_address":"10.77.0.1","peer_addresses":["192.0.2.2","192.0.2.3"]}' \
-              -e "{\"ipv4_only_egress\":$ipv4_only}"
+          for node in panixida-k0s-{a,b,c}; do
+            ansible "$node" -i "$node," -c local --playbook-dir ansible -m ansible.builtin.template \
+              -a "src=$GITHUB_WORKSPACE/ansible/templates/k0s-ingress.nft.j2 dest=$RUNNER_TEMP/ingress.nft" \
+              -e '{"ansible_host":"192.0.2.1","public_interface":"eth0","private_address":"10.77.0.1","peer_addresses":["192.0.2.2","192.0.2.3"]}'
             sudo nft --check --file "$RUNNER_TEMP/ingress.nft"
+            if grep -Fq 'ip daddr 192.0.2.1 tcp dport { 80, 443 } accept' "$RUNNER_TEMP/ingress.nft"; then
+              test "$node" != panixida-k0s-c
+            else
+              test "$node" = panixida-k0s-c
+            fi
           done
           systemd-analyze verify ansible/files/k0s-ingress.service
 

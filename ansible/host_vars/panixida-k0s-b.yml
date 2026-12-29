@@ -1,1 +1,2 @@
 ipv4_only_egress: true
+public_gateway: true

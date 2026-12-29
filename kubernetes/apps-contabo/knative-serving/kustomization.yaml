@@ -19,12 +19,16 @@ patches:
         name: config-gateway
         namespace: knative-serving
       data:
-        external-gateways: &gateway |
+        external-gateways: |
+          - class: envoy
+            gateway: envoy-gateway-system/core-platform-public
+            supported-features:
+              - HTTPRouteRequestTimeout
+        local-gateways: |
           - class: envoy
             gateway: envoy-gateway-system/core-platform
             supported-features:
               - HTTPRouteRequestTimeout
-        local-gateways: *gateway
   - patch: |-
       apiVersion: v1
       kind: ConfigMap
