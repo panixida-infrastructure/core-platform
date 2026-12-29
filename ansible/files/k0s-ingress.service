@@ -1,0 +1,14 @@
+[Unit]
+Description=Protect the public interface before Kubernetes service translation
+After=nftables.service ufw.service
+Before=k0scontroller.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/k0s-ingress.nft
+ExecReload=/usr/sbin/nft -f /etc/k0s-ingress.nft
+
+[Install]
+WantedBy=multi-user.target
+RequiredBy=k0scontroller.service

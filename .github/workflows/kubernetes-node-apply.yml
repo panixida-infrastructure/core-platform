@@ -1,0 +1,39 @@
+name: Kubernetes Node Apply
+run-name: Kubernetes Node Apply (contabo)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type apply-k0s to prepare the node and apply the cluster configuration
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opentofu-contabo
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: contabo
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Ansible and k0sctl
+        run: bash scripts/kubernetes/setup-node-tools.sh
+
+      - name: Prepare the node and verify the cluster
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+          SERVER_SSH_PRIVATE_KEY: ${{ secrets.SERVER_SSH_PRIVATE_KEY }}
+        run: bash scripts/kubernetes/node.sh apply

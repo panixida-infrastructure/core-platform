@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+case "${1:-}" in
+  plan) ansible_args=(--check) ;;
+  apply)
+    if [[ "${GITHUB_REF:-}" != refs/heads/main || "${CONFIRM:-}" != apply-k0s || "${GITHUB_RUN_ATTEMPT:-}" != 1 ]]; then
+      echo "Start a new run on main and confirm with apply-k0s." >&2
+      exit 1
+    fi
+    ansible_args=()
+    ;;
+  *) echo "Expected plan or apply" >&2; exit 1 ;;
+esac
+
 : "${SSH_KNOWN_HOSTS:?Set the verified node host key in the contabo environment secrets}"
 : "${SSH_PUBLIC_KEY:?Missing the provisioned SSH public key}"
 : "${SERVER_SSH_PRIVATE_KEY:?Missing the administrator SSH key}"
@@ -39,8 +51,20 @@ if [[ "$actual" != "$(awk '{print $1, $2}' <<< "$SSH_PUBLIC_KEY")" ]]; then
 fi
 unset SSH_PUBLIC_KEY actual
 
+ssh_options=(-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+  -o "UserKnownHostsFile=$NODE_SSH_DIR/known_hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=15)
 ansible-playbook -i "$NODE_IP," -u ubuntu --private-key "$NODE_SSH_DIR/identity" \
-  --ssh-common-args "-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$NODE_SSH_DIR/known_hosts -o GlobalKnownHostsFile=/dev/null" \
-  --check ansible/prepare-node.yml
+  --ssh-common-args "${ssh_options[*]}" "${ansible_args[@]}" ansible/prepare-node.yml
 
-k0sctl apply --dry-run --config kubernetes/k0s/contabo.yaml
+if [[ "$1" == plan ]]; then
+  k0sctl apply --dry-run --config kubernetes/k0s/contabo.yaml
+  exit 0
+fi
+
+node_ssh() {
+  ssh -T -S none -i "$NODE_SSH_DIR/identity" "${ssh_options[@]}" "ubuntu@$NODE_IP" "$@"
+}
+
+node_ssh 'sudo -n systemctl is-active --quiet k0s-ingress && sudo -n nft list chain inet k0s_ingress public_ingress >/dev/null'
+k0sctl apply --config kubernetes/k0s/contabo.yaml
+node_ssh 'sudo -n bash -se' < scripts/kubernetes/verify-node.sh
