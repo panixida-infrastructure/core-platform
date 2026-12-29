@@ -13,6 +13,15 @@ TOFU_STATE_SECRET_KEY
 
 `SERVER_SSH_PRIVATE_KEY` and `TIMEWEB_TOKEN` are inherited from organization secrets and should not be shadowed at repository level.
 
+## Self-managed Kubernetes
+
+Run [Kubernetes Node Plan](../.github/workflows/kubernetes-node-plan.yml) from `main`
+to preview changes on the Contabo VPS with [Ansible](../ansible/prepare-node.yml)
+and [k0sctl](../kubernetes/k0s/contabo.yaml).
+
+Store the verified host key entry (`<IPv4> ssh-ed25519 <base64>`) in the
+`SSH_KNOWN_HOSTS` secret of the `contabo` environment.
+
 ## OpenTofu
 
 Choose the same `target` in `OpenTofu Plan` and `OpenTofu Apply`. The default

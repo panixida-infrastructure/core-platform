@@ -1,0 +1,46 @@
+- name: Prepare the first Kubernetes node
+  hosts: all
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Check the target before planning changes
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+          - ansible_facts.distribution == 'Ubuntu'
+          - ansible_facts.architecture == 'x86_64'
+          - ansible_facts.service_mgr == 'systemd'
+          - ansible_facts.user_id == 'root'
+          - ansible_facts.default_ipv4.interface is defined
+
+    - name: Install node and storage prerequisites
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - iproute2
+          - iptables
+          - nfs-common
+          - open-iscsi
+        state: present
+        auto_install_module_deps: false
+        update_cache: false
+
+    - name: Load container networking modules on boot
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/k0s.conf
+        content: |
+          overlay
+          br_netfilter
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Persist IPv4 forwarding for pod traffic
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/90-k0s.conf
+        content: |
+          net.ipv4.ip_forward = 1
+        owner: root
+        group: root
+        mode: "0644"

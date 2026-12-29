@@ -6,7 +6,7 @@ This repository starts with:
 
 - OpenTofu for Timeweb Cloud and Contabo.
 - Timeweb Managed Kubernetes provisioning.
-- A temporary Ansible and Docker Compose migration path for the old `infrastructure` server.
+- Ansible and k0sctl for [self-managed Kubernetes nodes](docs/deployment.md#self-managed-kubernetes).
 - GitOps bootstrap for Kubernetes through Helm, Envoy Gateway, Argo CD, and Headlamp.
 
 Planned platform layers:
@@ -163,7 +163,7 @@ Manual workflows:
 - `OpenTofu Apply` applies the selected target after checking its confirmation string.
 - `Kubernetes Bootstrap` installs the first Kubernetes controllers and applies the Argo CD root app.
 - `Kubernetes Secrets Sync` copies OpenBao-backed runtime secrets into Kubernetes `Secret` objects for the migrated workloads.
-- `Ansible Bootstrap` applies server bootstrap through SSH.
+- `Kubernetes Node Plan` previews Ansible and k0sctl changes on the Contabo node.
 
 The managed master uses the Base preset (`1675`: 4 CPU, 8 GiB RAM, 60 GiB disk).
 Timeweb provider 1.7.2 reports a successful `twc_k8s_cluster.preset_id` update

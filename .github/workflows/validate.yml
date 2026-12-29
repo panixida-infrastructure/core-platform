@@ -60,6 +60,25 @@ jobs:
           tofu init -backend=false -input=false -lockfile=readonly
           tofu validate
 
+  node-plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Ansible and k0sctl
+        run: bash scripts/kubernetes/setup-node-tools.sh
+
+      - name: Check node preparation on the runner
+        run: ansible-playbook -i localhost, -c local --check ansible/prepare-node.yml
+
+      - name: Preview k0s on the runner without SSH
+        run: python -B tests/verify_k0s_plan.py
+
   kubernetes:
     runs-on: ubuntu-latest
     steps:
@@ -124,7 +143,7 @@ jobs:
 
   notify:
     if: ${{ always() && github.event_name == 'push' && github.ref_name == 'main' }}
-    needs: [ shell, opentofu, kubernetes ]
+    needs: [ shell, opentofu, node-plan, kubernetes ]
     uses: PANiXiDA-Infrastructure/ci-cd/.github/workflows/notify-telegram.yml@main
     with:
       event-name: ${{ github.event_name }}
