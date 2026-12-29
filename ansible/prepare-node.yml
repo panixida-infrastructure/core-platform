@@ -156,14 +156,26 @@
         enabled: true
         daemon_reload: "{{ controller_network.changed }}"
         state: started
+      register: mesh_service
       when: not ansible_check_mode
 
     - name: Refresh WireGuard peers without bringing down the link
       ansible.builtin.shell: wg syncconf wg-k0s <(wg-quick strip wg-k0s)
       args:
         executable: /bin/bash
-      when: not ansible_check_mode and mesh.changed
+      when: not ansible_check_mode and mesh.changed and not mesh_service.changed
       no_log: true
+
+    - name: Check the active WireGuard identity
+      ansible.builtin.command: wg show wg-k0s public-key
+      register: active_key
+      changed_when: false
+      when: not ansible_check_mode
+      no_log: true
+
+    - name: Restore the node key after a peer refresh
+      ansible.builtin.command: wg set wg-k0s private-key /etc/wireguard/k0s.key
+      when: not ansible_check_mode and active_key.stdout != peer_key.stdout
 
     - name: Verify every peer before changing Kubernetes
       ansible.builtin.command: "ping -I wg-k0s -c 1 -W 3 {{ hostvars[item].private_address }}"
