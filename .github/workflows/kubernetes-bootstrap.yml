@@ -1,29 +1,37 @@
 name: Kubernetes Bootstrap
+run-name: Kubernetes Bootstrap (${{ inputs.target }})
 
 on:
   workflow_dispatch:
     inputs:
+      target:
+        description: Kubernetes environment (production uses Timeweb)
+        type: choice
+        default: production
+        options:
+          - production
+          - contabo
       confirm:
-        description: Type bootstrap-kubernetes to bootstrap the managed cluster
+        description: Type bootstrap-kubernetes for production or bootstrap-argocd for contabo
         required: true
         type: string
       install_controllers:
-        description: Install or upgrade core Kubernetes controllers with Helm
+        description: Install or upgrade core Kubernetes controllers with Helm (production only)
         required: true
         type: boolean
         default: true
       install_platform_ui:
-        description: Install or upgrade Argo CD and Headlamp with Helm
+        description: Install or upgrade Argo CD and Headlamp with Helm (production only)
         required: true
         type: boolean
         default: true
       install_timeweb_addons:
-        description: Install required Timeweb Kubernetes addons
+        description: Install required Timeweb Kubernetes addons (production only)
         required: true
         type: boolean
         default: true
       apply_gitops_root:
-        description: Apply the Argo CD root application from this repository
+        description: Apply the Argo CD root application (production only)
         required: true
         type: boolean
         default: true
@@ -31,28 +39,28 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: kubernetes-bootstrap-production
-  cancel-in-progress: false
-
-env:
-  HELM_VERSION: v4.3.0
-  TF_IN_AUTOMATION: "true"
-  TF_VAR_twc_token: ${{ secrets.TIMEWEB_TOKEN }}
-  AWS_ACCESS_KEY_ID: ${{ secrets.TOFU_STATE_ACCESS_KEY }}
-  AWS_SECRET_ACCESS_KEY: ${{ secrets.TOFU_STATE_SECRET_KEY }}
-
 jobs:
-  bootstrap:
+  production:
+    if: inputs.target == 'production'
     runs-on: ubuntu-latest
+    concurrency:
+      group: kubernetes-bootstrap-production
+      cancel-in-progress: false
     env:
+      HELM_VERSION: v4.3.0
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_twc_token: ${{ secrets.TIMEWEB_TOKEN }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.TOFU_STATE_ACCESS_KEY }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.TOFU_STATE_SECRET_KEY }}
       KUBECONFIG: /tmp/core-platform.kubeconfig
     steps:
       - uses: actions/checkout@v7
 
       - name: Check confirmation
+        env:
+          CONFIRM: ${{ inputs.confirm }}
         run: |
-          if [ "${{ inputs.confirm }}" != "bootstrap-kubernetes" ]; then
+          if [[ "$CONFIRM" != "bootstrap-kubernetes" ]]; then
             echo "::error::Confirmation must be exactly bootstrap-kubernetes"
             exit 1
           fi
@@ -323,3 +331,24 @@ jobs:
 
           kubectl get csidriver network-drives.csi.timeweb.cloud
           kubectl get storageclass
+
+  contabo:
+    if: inputs.target == 'contabo' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: contabo
+    concurrency:
+      group: opentofu-contabo
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Bootstrap Argo CD and sync the Contabo root
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+          SERVER_SSH_PRIVATE_KEY: ${{ secrets.SERVER_SSH_PRIVATE_KEY }}
+        run: bash scripts/kubernetes/node.sh bootstrap

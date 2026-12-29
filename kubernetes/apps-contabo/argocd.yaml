@@ -1,0 +1,24 @@
+apiVersion: helm.k0sproject.io/v1beta1
+kind: Chart
+metadata:
+  name: argo-cd
+  namespace: kube-system
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  chartName: argo/argo-cd
+  version: "10.20.14"
+  namespace: argocd
+  repository:
+    url: https://argoproj.github.io/argo-helm
+  forceUpgrade: false
+  values: |
+    dex:
+      enabled: false
+    applicationSet:
+      replicas: 0
+    notifications:
+      enabled: false
+    server:
+      service:
+        type: ClusterIP

@@ -27,6 +27,14 @@ Only SSH, ICMP and DHCP replies are allowed inbound on the public interface.
 Store the verified host key entry (`<IPv4> ssh-ed25519 <base64>`) in the
 `SSH_KNOWN_HOSTS` secret of the `contabo` environment.
 
+The [Contabo root](../kubernetes/bootstrap/contabo/argocd-root.yaml) syncs
+[Argo CD's own k0s Chart](../kubernetes/apps-contabo/argocd.yaml) from `main`.
+Edit its version or values in Git for routine upgrades.
+
+For initial setup or recovery, run [Kubernetes Bootstrap](../.github/workflows/kubernetes-bootstrap.yml)
+on `main` with `target=contabo` and `bootstrap-argocd`. It applies the same Chart over
+SSH before creating the root application. Revert a broken Chart in `main` before recovery.
+
 ## OpenTofu
 
 Choose the same `target` in `OpenTofu Plan` and `OpenTofu Apply`. The default
@@ -78,7 +86,7 @@ The manual `Tactical Heroes Mail` workflow reconciles the single paid `tactical-
 
 ## Managed Kubernetes
 
-OpenTofu creates the Timeweb Managed Kubernetes cluster and one infrastructure worker node group. Workers currently use public IPv4 for reliable registry and Timeweb API egress; public application traffic still enters through the Envoy Gateway LoadBalancer. The manual `Kubernetes Bootstrap` workflow reads the kubeconfig from OpenTofu state, installs the first Helm-managed controllers, applies the Argo CD root application, and installs the Timeweb CSI driver.
+OpenTofu creates the Timeweb Managed Kubernetes cluster and one infrastructure worker node group. Workers currently use public IPv4 for reliable registry and Timeweb API egress; public application traffic still enters through the Envoy Gateway LoadBalancer. Run `Kubernetes Bootstrap` with `target=production` and `bootstrap-kubernetes` to read the kubeconfig from OpenTofu state, install the Helm-managed controllers, apply the Argo CD root application, and install the Timeweb CSI driver.
 
 Bootstrap and `Timeweb CSI Repair` apply `kubernetes/bootstrap/timeweb-csi-health-monitor-patch.yaml` after installing or repairing CSI. The external health monitor uses a 60-second timeout: successful `ControllerGetVolume` calls were observed taking 19–35 seconds during provider delays, exceeding the upstream 15-second default. Monitoring and error reporting remain enabled. The controller uses `IfNotPresent` for the provider's mutable driver image so configuration rollouts reuse the installed image on existing workers; a worker without that image still pulls the current tag. Driver upgrades must be verified separately. After applying the patch, check controller readiness, successful checks for every bound volume, and unchanged volume attachments. This timeout does not configure filesystem I/O or attach/detach operations in other CSI sidecars.
 

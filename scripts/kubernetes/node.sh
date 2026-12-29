@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+require_confirmation() {
+  if [[ "${GITHUB_REF:-}" != refs/heads/main || "${CONFIRM:-}" != "$1" || "${GITHUB_RUN_ATTEMPT:-}" != 1 ]]; then
+    echo "Start a new run on main and confirm with $1." >&2
+    exit 1
+  fi
+}
+
 case "${1:-}" in
   plan) ansible_args=(--check) ;;
-  apply)
-    if [[ "${GITHUB_REF:-}" != refs/heads/main || "${CONFIRM:-}" != apply-k0s || "${GITHUB_RUN_ATTEMPT:-}" != 1 ]]; then
-      echo "Start a new run on main and confirm with apply-k0s." >&2
-      exit 1
-    fi
-    ansible_args=()
-    ;;
-  *) echo "Expected plan or apply" >&2; exit 1 ;;
+  apply) require_confirmation apply-k0s; ansible_args=() ;;
+  bootstrap) require_confirmation bootstrap-argocd ;;
+  *) echo "Expected plan, apply or bootstrap" >&2; exit 1 ;;
 esac
 
 : "${SSH_KNOWN_HOSTS:?Set the verified node host key in the contabo environment secrets}"
@@ -53,6 +55,28 @@ unset SSH_PUBLIC_KEY actual
 
 ssh_options=(-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
   -o "UserKnownHostsFile=$NODE_SSH_DIR/known_hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=15)
+
+node_ssh() {
+  ssh -T -S none -i "$NODE_SSH_DIR/identity" "${ssh_options[@]}" "ubuntu@$NODE_IP" "$@"
+}
+
+node_kubectl() {
+  node_ssh sudo -n k0s kubectl "$@"
+}
+
+if [[ "$1" == bootstrap ]]; then
+  node_kubectl wait --for=condition=Ready node/panixida-k0s-a --timeout=60s
+  node_kubectl apply -f - < kubernetes/apps-contabo/argocd.yaml
+  node_kubectl -n kube-system wait chart.helm.k0sproject.io/argo-cd \
+    --for=jsonpath='{.status.releaseName}'=argo-cd --timeout=11m
+  node_kubectl -n argocd rollout status statefulset/argo-cd-argocd-application-controller --timeout=2m
+  node_kubectl -n argocd rollout status deployment/argo-cd-argocd-repo-server --timeout=2m
+  node_kubectl apply -f - < kubernetes/bootstrap/contabo/argocd-root.yaml
+  node_kubectl -n argocd wait application.argoproj.io/core-platform-contabo \
+    --for=jsonpath='{.status.sync.status}'=Synced --timeout=3m
+  exit 0
+fi
+
 ansible-playbook -i "$NODE_IP," -u ubuntu --private-key "$NODE_SSH_DIR/identity" \
   --ssh-common-args "${ssh_options[*]}" "${ansible_args[@]}" ansible/prepare-node.yml
 
@@ -60,10 +84,6 @@ if [[ "$1" == plan ]]; then
   k0sctl apply --dry-run --config kubernetes/k0s/contabo.yaml
   exit 0
 fi
-
-node_ssh() {
-  ssh -T -S none -i "$NODE_SSH_DIR/identity" "${ssh_options[@]}" "ubuntu@$NODE_IP" "$@"
-}
 
 node_ssh 'sudo -n systemctl is-active --quiet k0s-ingress && sudo -n nft list chain inet k0s_ingress public_ingress >/dev/null'
 k0sctl apply --config kubernetes/k0s/contabo.yaml
