@@ -76,7 +76,10 @@ jobs:
       - name: Check node preparation on the runner
         run: |
           ansible-playbook -i localhost, -c local --check ansible/prepare-node.yml
-          sed 's/{{ ansible_facts.default_ipv4.interface }}/eth0/' ansible/templates/k0s-ingress.nft.j2 | sudo nft --check --file -
+          ansible localhost -c local -m ansible.builtin.template \
+            -a "src=ansible/templates/k0s-ingress.nft.j2 dest=$RUNNER_TEMP/ingress.nft" \
+            -e '{"public_interface":"eth0","peer_addresses":["192.0.2.2","192.0.2.3"]}'
+          sudo nft --check --file "$RUNNER_TEMP/ingress.nft"
           systemd-analyze verify ansible/files/k0s-ingress.service
 
       - name: Preview k0s on the runner without SSH

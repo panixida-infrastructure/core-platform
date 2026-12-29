@@ -4,12 +4,20 @@ metadata:
   name: core-platform
 spec:
   hosts:
-    - hostname: panixida-k0s-a
+    - &controller
+      hostname: panixida-k0s-a
       role: controller+worker
       noTaints: true
       uploadBinary: true
-      openSSH:
-        address: "${NODE_IP}"
+      privateInterface: wg-k0s
+      privateAddress: &address_a 10.77.0.1
+      k0s:
+        config:
+          spec:
+            api:
+              address: *address_a
+      openSSH: &ssh
+        address: "${NODE_IP_A}"
         user: ubuntu
         keyPath: "${NODE_SSH_DIR}/identity"
         options:
@@ -18,15 +26,47 @@ spec:
           StrictHostKeyChecking: true
           UserKnownHostsFile: "${NODE_SSH_DIR}/known_hosts"
           GlobalKnownHostsFile: /dev/null
+    - <<: *controller
+      hostname: panixida-k0s-b
+      privateAddress: &address_b 10.77.0.2
+      k0s:
+        config:
+          spec:
+            api:
+              address: *address_b
+      openSSH:
+        <<: *ssh
+        address: "${NODE_IP_B}"
+    - <<: *controller
+      hostname: panixida-k0s-c
+      privateAddress: &address_c 10.77.0.3
+      k0s:
+        config:
+          spec:
+            api:
+              address: *address_c
+      openSSH:
+        <<: *ssh
+        address: "${NODE_IP_C}"
   k0s:
     version: v1.37.4+k0s.0
     config:
       apiVersion: k0s.k0sproject.io/v1beta1
       kind: ClusterConfig
       spec:
+        api:
+          sans: [*address_a, *address_b, *address_c]
         storage:
           type: etcd
         network:
           provider: kuberouter
+          nodeLocalLoadBalancing:
+            enabled: true
+            type: EnvoyProxy
+          kuberouter:
+            autoMTU: false
+            mtu: 1380
+            extraArgs:
+              overlay-type: full
         telemetry:
           enabled: false
