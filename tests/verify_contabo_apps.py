@@ -55,19 +55,51 @@ class ContaboApps(unittest.TestCase):
         self.assertEqual(proxy["metadata"]["namespace"], ns)
         provider = proxy["spec"]["provider"]["kubernetes"]
         self.assertEqual(provider["envoyService"]["type"], "ClusterIP")
-        self.assertEqual(provider["envoyDeployment"]["replicas"], 3)
+        self.assertEqual(provider["envoyDeployment"]["replicas"], 2)
+        self.assertEqual(provider["envoyPDB"]["minAvailable"], 1)
+        self.assertNotIn("envoyDaemonSet", provider)
 
-        gateway = self.resource(app, "Gateway", "core-platform")
-        self.assertEqual(gateway["metadata"]["namespace"], ns)
-        self.assertEqual(gateway["spec"]["gatewayClassName"], "envoy")
-        listener, = [item for item in gateway["spec"]["listeners"] if item["name"] == "http"]
-        self.assertEqual(listener["port"], 80)
-        allowed = listener["allowedRoutes"]["namespaces"]
-        self.assertEqual(allowed["from"], "Selector")
-        rule, = allowed["selector"]["matchExpressions"]
-        self.assertEqual(rule["key"], "kubernetes.io/metadata.name")
+        for name in ("core-platform", "core-platform-public"):
+            gateway = self.resource(app, "Gateway", name)
+            self.assertEqual(gateway["metadata"]["namespace"], ns)
+            self.assertEqual(gateway["spec"]["gatewayClassName"], "envoy")
+            listener, = [item for item in gateway["spec"]["listeners"] if item["name"] == "http"]
+            self.assertEqual((listener["protocol"], listener["port"]), ("HTTP", 80))
+            allowed = listener["allowedRoutes"]["namespaces"]
+            self.assertEqual(allowed["from"], "Selector")
+            rule, = allowed["selector"]["matchExpressions"]
+            self.assertEqual(rule["key"], "kubernetes.io/metadata.name")
+            self.assertEqual(rule["operator"], "In")
+            self.assertCountEqual(rule["values"], [ns, "tactical-heroes-admin-development"])
+        internal = self.resource(app, "Gateway", "core-platform")["spec"]
+        self.assertNotIn("infrastructure", internal)
+
+    def test_public_gateway(self):
+        app = "envoy-gateway"
+        gateway = self.resource(app, "Gateway", "core-platform-public")["spec"]
+        tls, = [item for item in gateway["listeners"] if item["port"] == 443]
+        self.assertEqual((tls["protocol"], tls["tls"]["mode"]), ("TLS", "Passthrough"))
+        self.assertEqual(tls["allowedRoutes"]["namespaces"]["from"], "Same")
+        ref = gateway["infrastructure"]["parametersRef"]
+        proxy = self.resource(app, "EnvoyProxy", ref["name"])
+        self.assertEqual(proxy["metadata"]["namespace"], "envoy-gateway-system")
+        provider = proxy["spec"]["provider"]["kubernetes"]
+        self.assertEqual(provider["envoyService"]["type"], "ClusterIP")
+        self.assertNotIn("envoyDeployment", provider)
+        daemon = provider["envoyDaemonSet"]
+        affinity = daemon["pod"]["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]
+        term, = affinity["nodeSelectorTerms"]
+        rule, = term["matchExpressions"]
+        self.assertEqual(rule["key"], "kubernetes.io/hostname")
         self.assertEqual(rule["operator"], "In")
-        self.assertCountEqual(rule["values"], [ns, "tactical-heroes-admin-development"])
+        self.assertCountEqual(rule["values"], ["panixida-k0s-a", "panixida-k0s-b"])
+        self.assertEqual(daemon["patch"]["type"], "StrategicMerge")
+        pod = daemon["patch"]["value"]["spec"]["template"]["spec"]
+        self.assertFalse(pod.get("hostNetwork"))
+        container, = pod["containers"]
+        self.assertEqual(container["name"], "envoy")
+        self.assertCountEqual([(p["hostPort"], p["containerPort"], p["protocol"]) for p in container["ports"]],
+                              [(80, 10080, "TCP"), (443, 10443, "TCP")])
 
     def test_knative_serving(self):
         app = "knative-serving"
@@ -80,10 +112,10 @@ class ContaboApps(unittest.TestCase):
         autoscaler = self.resource(app, "ConfigMap", "config-autoscaler")["data"]
         self.assertEqual(autoscaler["enable-scale-to-zero"], "true")
         config = self.resource(app, "ConfigMap", "config-gateway")["data"]
-        for key in ("external-gateways", "local-gateways"):
+        for key, name in (("external-gateways", "core-platform-public"), ("local-gateways", "core-platform")):
             gateway, = yaml.safe_load(config[key])
             self.assertEqual(gateway["class"], "envoy")
-            self.assertEqual(gateway["gateway"], "envoy-gateway-system/core-platform")
+            self.assertEqual(gateway["gateway"], f"envoy-gateway-system/{name}")
         for doc in self.resources[app]:
             self.assertNotIn(doc["kind"], ("Gateway", "GatewayClass"))
             self.assertNotEqual(doc.get("spec", {}).get("type"), "LoadBalancer")

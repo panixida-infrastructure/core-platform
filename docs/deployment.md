@@ -35,22 +35,20 @@ The [Contabo root](../kubernetes/bootstrap/contabo/argocd-root.yaml) syncs
 [Argo CD's own k0s Chart](../kubernetes/apps-contabo/argocd.yaml) from `main`.
 Edit its version or values in Git for routine upgrades.
 
-The [Envoy Gateway application](../kubernetes/apps-contabo/envoy-gateway.yaml) manages
-the controller, Gateway API and Envoy CRDs, and the [internal gateway](../kubernetes/apps-contabo/envoy-gateway/gateway.yaml).
-The `core-platform` HTTP listener accepts routes from `envoy-gateway-system` and
-`tactical-heroes-admin-development`. Public DNS, TLS and application traffic stay on Timeweb.
+[Knative Serving](../kubernetes/apps-contabo/knative-serving/kustomization.yaml) sends
+cluster-local routes to [core-platform](../kubernetes/apps-contabo/envoy-gateway/gateway.yaml)
+and external routes to [core-platform-public](../kubernetes/apps-contabo/envoy-gateway/public-gateway.yaml).
+Both use the same Envoy Gateway controller and separate ClusterIP Services.
 
-After sync, check the gateway with `kubectl -n envoy-gateway-system wait gateway/core-platform --for=condition=Programmed --timeout=5m`.
+After Argo CD syncs, check both gateways with `kubectl -n envoy-gateway-system wait gateway/core-platform gateway/core-platform-public --for=condition=Programmed --timeout=5m`.
+Verify the public DaemonSet is ready on nodes a and b before running `Kubernetes Node Apply`
+to allow IPv4 TCP ports 80 and 443 on those nodes. Port 443 is reserved for TLS
+passthrough with no routes yet. Production DNS and certificates stay on Timeweb.
 
 [cert-manager](../kubernetes/apps-contabo/cert-manager.yaml) uses the Gateway API CRDs
 installed by Envoy Gateway. During recovery, if the controller starts before those
 CRDs are established, restart it with `kubectl -n cert-manager rollout restart deployment/cert-manager`
 once they are ready.
-
-[Knative Serving](../kubernetes/apps-contabo/knative-serving/kustomization.yaml) uses
-Gateway API and supports scale-to-zero. Both gateway entries point to the same
-internal ClusterIP. Move cluster-local routes to a separate internal gateway before
-exposing any listener publicly.
 
 For initial setup or recovery, run [Kubernetes Bootstrap](../.github/workflows/kubernetes-bootstrap.yml)
 on `main` with `target=contabo` and `bootstrap-argocd`. It applies the same Chart over
