@@ -1,0 +1,66 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  source:
+    repoURL: quay.io/jetstack/charts
+    chart: cert-manager
+    targetRevision: v1.22.0
+    helm:
+      valuesObject:
+        crds:
+          enabled: true
+          keep: true
+        config:
+          gatewayAPI:
+            enabled: true
+        replicaCount: 2
+        resources: &controllerResources
+          requests:
+            cpu: 10m
+            memory: 64Mi
+        podDisruptionBudget: &budget
+          enabled: true
+          minAvailable: 1
+        topologySpreadConstraints: &spread
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: DoNotSchedule
+            nodeTaintsPolicy: Honor
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/instance: cert-manager
+            matchLabelKeys:
+              - app.kubernetes.io/component
+              - pod-template-hash
+        cainjector:
+          replicaCount: 2
+          resources: *controllerResources
+          podDisruptionBudget: *budget
+          topologySpreadConstraints: *spread
+        webhook:
+          replicaCount: 3
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          podDisruptionBudget:
+            enabled: true
+            minAvailable: 2
+          topologySpreadConstraints: *spread
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
