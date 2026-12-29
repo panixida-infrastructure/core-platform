@@ -69,10 +69,10 @@ Run **OpenTofu Plan** or **OpenTofu Apply** manually and select the same
 `target` for both runs. Each target has its own state, credentials and
 concurrency group.
 
-| Target | Resources | Apply confirmation |
+| Target | Provider | Apply confirmation |
 | --- | --- | --- |
-| `production` (default) | Existing Timeweb infrastructure | `apply-production` |
-| `contabo` | First Cloud VPS 6 and administrator SSH key | `apply-contabo` |
+| `production` (default) | Timeweb | `apply-production` |
+| `contabo` | Contabo | `apply-contabo` |
 
 ### Contabo
 

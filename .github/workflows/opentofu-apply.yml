@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: OpenTofu environment (production = Timeweb, contabo = Cloud VPS 6)
+        description: OpenTofu environment (production uses Timeweb)
         type: choice
         default: production
         options:
