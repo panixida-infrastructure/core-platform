@@ -1,4 +1,4 @@
-name: OpenTofu VPS Pilot Plan
+name: OpenTofu Plan (Servers)
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: opentofu-vps-pilot
+  group: opentofu-servers
   cancel-in-progress: false
 
 jobs:
@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
-      name: vps-pilot
+      name: contabo
       deployment: false
     defaults:
       run:
@@ -37,7 +37,7 @@ jobs:
       - name: Check formatting
         run: tofu fmt -check
 
-      - name: Initialize pilot state and validate
+      - name: Initialize server state and validate
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.TOFU_STATE_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.TOFU_STATE_SECRET_KEY }}
@@ -45,20 +45,15 @@ jobs:
           tofu init -input=false -lockfile=readonly -no-color
           tofu validate -no-color
 
-      - name: Plan Contabo VPS
+      - name: Plan servers
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.TOFU_STATE_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.TOFU_STATE_SECRET_KEY }}
-          CNTB_OAUTH2_CLIENT_ID: ${{ secrets.CNTB_OAUTH2_CLIENT_ID }}
-          CNTB_OAUTH2_CLIENT_SECRET: ${{ secrets.CNTB_OAUTH2_CLIENT_SECRET }}
-          CNTB_OAUTH2_USER: ${{ secrets.CNTB_OAUTH2_USER }}
-          CNTB_OAUTH2_PASS: ${{ secrets.CNTB_OAUTH2_PASS }}
-          TF_VAR_ssh_public_key: ${{ secrets.VPS_SSH_PUBLIC_KEY }}
+          API_CLIENT_ID: ${{ secrets.API_CLIENT_ID }}
+          API_CLIENT_SECRET: ${{ secrets.API_CLIENT_SECRET }}
+          API_USERNAME: ${{ secrets.API_USERNAME }}
+          API_PASSWORD: ${{ secrets.API_PASSWORD }}
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
         run: |
-          for name in CNTB_OAUTH2_CLIENT_ID CNTB_OAUTH2_CLIENT_SECRET CNTB_OAUTH2_USER CNTB_OAUTH2_PASS TF_VAR_ssh_public_key; do
-            if [[ -z "${!name:-}" ]]; then
-              echo "::error::Missing $name in the vps-pilot environment"
-              exit 1
-            fi
-          done
+          source ./provider-env.sh
           tofu plan -input=false -lock-timeout=60s -no-color

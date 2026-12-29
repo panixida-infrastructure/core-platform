@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Syntax check
-        run: find scripts opentofu/scripts -name '*.sh' -print0 | xargs -0 -n1 bash -n
+        run: find scripts opentofu/scripts opentofu/envs -name '*.sh' -print0 | xargs -0 -n1 bash -n
 
       - name: Validate SonarQube repository inventory
         run: bash scripts/sonarqube/validate-repositories.sh

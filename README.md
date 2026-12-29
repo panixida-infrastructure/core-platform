@@ -65,24 +65,26 @@ Shared organization values are expected to provide SSH and registry settings, th
 
 ## OpenTofu
 
-### Contabo VPS pilot
+### Servers
 
 `opentofu/envs/vps-pilot` plans one EU Cloud VPS 6 (`V154`, 200 GB SSD,
 one-month term) with Ubuntu 26.04 and an SSH public key for `admin`.
 The pilot uses the existing S3 backend with a separate, locked state key
 `core-platform/vps-pilot.tfstate`. The production workflows only manage Timeweb.
 
-Both pilot workflows run manually from `main` and share a concurrency group.
-The `vps-pilot` GitHub environment is restricted to `main` and holds
-`CNTB_OAUTH2_CLIENT_ID`, `CNTB_OAUTH2_CLIENT_SECRET`, `CNTB_OAUTH2_USER`,
-`CNTB_OAUTH2_PASS` and `VPS_SSH_PUBLIC_KEY` (one Ed25519 public key).
+Both server workflows run manually from `main` and share the `opentofu-servers` concurrency group.
+The `contabo` GitHub environment is restricted to `main` and holds
+`API_CLIENT_ID`, `API_CLIENT_SECRET`, `API_USERNAME`, `API_PASSWORD` and
+`SSH_PUBLIC_KEY` (one Ed25519 public key). Both workflows source
+[`provider-env.sh`](opentofu/envs/vps-pilot/provider-env.sh) to map these names
+to the variables used by the provider and OpenTofu.
 Both jobs reuse `TOFU_STATE_ACCESS_KEY` and `TOFU_STATE_SECRET_KEY` for S3.
 
-1. Run **OpenTofu VPS Pilot Plan**. The first plan should show only
+1. Run **OpenTofu Plan (Servers)**. The first plan should show only
    `contabo_secret.admin_ssh` and `contabo_instance.node_a` to create.
-2. Check the current price, taxes and unpaid orders in Contabo. **OpenTofu VPS
-   Pilot Apply** places a paid monthly order. Start a new run and type
-   `apply-vps-pilot` to confirm. The job creates a fresh plan, checks the VPS
+2. Check the current price, taxes and unpaid orders in Contabo.
+   **OpenTofu Apply (Servers)** places a paid monthly order. Start a new run
+   and type `apply-servers` to confirm. The job creates a fresh plan, checks the VPS
    settings and looks for an existing server with the same display name.
    It applies that saved plan on the same runner and removes it on exit.
 
