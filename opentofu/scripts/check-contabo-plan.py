@@ -47,9 +47,27 @@ def ensure_instance_absent(name):
         raise SystemExit("A matching Contabo instance exists. Check orders and reconcile state before retrying.")
 
 
+def check_refresh(item):
+    address = item.get("address")
+    change = item.get("change", {})
+    before = change.get("before") or {}
+    after = change.get("after") or {}
+    fields = sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
+    moved = address == 'contabo_instance.node["a"]' and item.get("previous_address") == "contabo_instance.node_a"
+    if moved and change.get("actions") == ["no-op"] and not fields:
+        print("OpenTofu moved node a without modifying the instance.")
+        return
+    if (address in NODES and change.get("actions") == ["update"] and before.get("id")
+            and before["id"] == after.get("id") and after.get("status") == "running"
+            and set(fields) <= {"status", "last_updated", "v_host_id", "mac_address", "ip_config"}):
+        print("Refreshed provider metadata:", ", ".join(fields))
+        return
+    raise SystemExit("Unexpected drift: " + ", ".join(fields))
+
+
 def verify(plan):
-    if plan.get("resource_drift"):
-        raise SystemExit("Contabo state has drifted. Review it before ordering.")
+    for item in plan.get("resource_drift", []):
+        check_refresh(item)
     managed = [item for item in plan["resource_changes"] if item["mode"] == "managed"]
     changes = {item["address"]: item["change"] for item in managed}
     if len(managed) != len(NODES) + 1 or set(changes) != {*NODES, KEY}:
@@ -72,8 +90,9 @@ def verify(plan):
         if change["actions"] != ["create"] or name == "panixida-k0s-a":
             raise SystemExit("Only creation of nodes b and c is allowed.")
         expected = dict(EXPECTED, display_name=name, ssh_keys=[int(changes[KEY]["after"]["id"])])
-        if any(change["after"].get(k) != v for k, v in expected.items()):
-            raise SystemExit("Unexpected monthly VPS configuration or administrator key.")
+        different = [k for k, v in expected.items() if change["after"].get(k) != v]
+        if different:
+            raise SystemExit("Unexpected VPS configuration: " + ", ".join(different))
         orders.append(name)
 
     for name in orders:

@@ -80,6 +80,20 @@ class ContaboPlanTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             guard.verify(self.plan)
 
+    def test_move_and_provider_refresh_preserve_node_identity(self):
+        address = self.nodes[0]["address"]
+        old = {"id": "123", "status": "installing"}
+        guard.check_refresh({"address": address, "previous_address": "contabo_instance.node_a",
+                             "change": {"before": old, "after": old, "actions": ["no-op"]}})
+        for values in ({"status": "running"}, {"status": "stopped"}, {"status": "running", "id": "456"},
+                       {"status": "running", "ssh_keys": [1]}):
+            item = {"address": address, "change": {"before": old, "after": dict(old, **values), "actions": ["update"]}}
+            if values == {"status": "running"}:
+                guard.check_refresh(item)
+            else:
+                with self.assertRaises(SystemExit):
+                    guard.check_refresh(item)
+
 
 class InstanceCheckTests(unittest.TestCase):
     def test_pending_payment_also_blocks_purchase(self):
