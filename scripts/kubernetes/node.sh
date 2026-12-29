@@ -60,19 +60,19 @@ node_ssh() {
   ssh -T -S none -i "$NODE_SSH_DIR/identity" "${ssh_options[@]}" "ubuntu@$NODE_IP" "$@"
 }
 
-if [[ "$1" == bootstrap ]]; then
-  kubectl() {
-    node_ssh sudo -n k0s kubectl "$@"
-  }
+node_kubectl() {
+  node_ssh sudo -n k0s kubectl "$@"
+}
 
-  kubectl wait --for=condition=Ready node/panixida-k0s-a --timeout=60s
-  kubectl apply -f - < kubernetes/bootstrap/contabo/argocd.yaml
-  kubectl -n kube-system wait chart.helm.k0sproject.io/argo-cd \
+if [[ "$1" == bootstrap ]]; then
+  node_kubectl wait --for=condition=Ready node/panixida-k0s-a --timeout=60s
+  node_kubectl apply -f - < kubernetes/bootstrap/contabo/argocd.yaml
+  node_kubectl -n kube-system wait chart.helm.k0sproject.io/argo-cd \
     --for=jsonpath='{.status.releaseName}'=argo-cd --timeout=11m
-  kubectl -n argocd rollout status statefulset/argo-cd-argocd-application-controller --timeout=2m
-  kubectl -n argocd rollout status deployment/argo-cd-argocd-repo-server --timeout=2m
-  kubectl apply -f - < kubernetes/bootstrap/contabo/argocd-root.yaml
-  kubectl -n argocd wait application.argoproj.io/core-platform-contabo \
+  node_kubectl -n argocd rollout status statefulset/argo-cd-argocd-application-controller --timeout=2m
+  node_kubectl -n argocd rollout status deployment/argo-cd-argocd-repo-server --timeout=2m
+  node_kubectl apply -f - < kubernetes/bootstrap/contabo/argocd-root.yaml
+  node_kubectl -n argocd wait application.argoproj.io/core-platform-contabo \
     --for=jsonpath='{.status.sync.status}'=Synced --timeout=3m
   exit 0
 fi
