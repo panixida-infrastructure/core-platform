@@ -1,0 +1,118 @@
+"""Check all Contabo sources and the platform settings shared across them."""
+
+import unittest
+
+import yaml
+
+from contabo_manifests import read_yaml, render, render_application, validate_schemas
+
+
+class ContaboApps(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.version = read_yaml("kubernetes/k0s/contabo.yaml")["spec"]["k0s"]["version"].split("+")[0]
+        cls.root = read_yaml("kubernetes/bootstrap/contabo/argocd-root.yaml")
+        source = cls.root["spec"]["source"]
+        cls.apps, cls.resources = {}, {}
+        for app in render("kubectl", "kustomize", source["path"]):
+            name = app["metadata"]["name"]
+            if name in cls.apps:
+                raise ValueError(f"Duplicate root entry {name}")
+            cls.apps[name] = app
+            docs = render_application(app, source, cls.version)
+            if not docs:
+                raise ValueError(f"{name} produced no manifests")
+            cls.resources[name] = docs
+            print(f"{name}: rendered {len(docs)} resources", flush=True)
+
+    def resource(self, app, kind, name):
+        matches = [r for r in self.resources[app] if r["kind"] == kind and r["metadata"]["name"] == name]
+        self.assertEqual(len(matches), 1, f"{app}: expected one {kind}/{name}")
+        return matches[0]
+
+    def test_schemas(self):
+        docs = [r for resources in self.resources.values() for r in resources]
+        docs.extend(app for app in self.apps.values() if app["kind"] == "Application")
+        validate_schemas([self.root, *docs], self.version)
+
+    def test_bootstrap(self):
+        self.assertEqual(self.root["spec"]["source"]["path"], "kubernetes/apps-contabo")
+        chart = self.apps["argo-cd"]
+        self.assertEqual(chart, read_yaml("kubernetes/apps-contabo/argocd.yaml"))
+        self.assertEqual(chart["metadata"]["namespace"], "kube-system")
+        self.assertEqual(chart["metadata"]["annotations"]["argocd.argoproj.io/sync-options"], "Prune=false,Delete=false")
+
+    def test_envoy_gateway(self):
+        app, ns = "envoy-gateway", "envoy-gateway-system"
+        self.assertEqual(self.apps[app]["spec"]["destination"]["namespace"], ns)
+        self.assertEqual(self.resource(app, "Deployment", app)["spec"]["replicas"], 2)
+        for crd in ("gateways.gateway.networking.k8s.io", "envoyproxies.gateway.envoyproxy.io"):
+            self.resource(app, "CustomResourceDefinition", crd)
+
+        ref = self.resource(app, "GatewayClass", "envoy")["spec"]["parametersRef"]
+        self.assertEqual(ref["namespace"], ns)
+        proxy = self.resource(app, "EnvoyProxy", ref["name"])
+        self.assertEqual(proxy["metadata"]["namespace"], ns)
+        provider = proxy["spec"]["provider"]["kubernetes"]
+        self.assertEqual(provider["envoyService"]["type"], "ClusterIP")
+        self.assertEqual(provider["envoyDeployment"]["replicas"], 3)
+
+        gateway = self.resource(app, "Gateway", "core-platform")
+        self.assertEqual(gateway["metadata"]["namespace"], ns)
+        self.assertEqual(gateway["spec"]["gatewayClassName"], "envoy")
+        listener, = [item for item in gateway["spec"]["listeners"] if item["name"] == "http"]
+        self.assertEqual(listener["port"], 80)
+        allowed = listener["allowedRoutes"]["namespaces"]
+        self.assertEqual(allowed["from"], "Selector")
+        rule, = allowed["selector"]["matchExpressions"]
+        self.assertEqual(rule["key"], "kubernetes.io/metadata.name")
+        self.assertEqual(rule["operator"], "In")
+        self.assertCountEqual(rule["values"], [ns, "tactical-heroes-admin-development"])
+
+    def test_knative_serving(self):
+        app = "knative-serving"
+        self.assertEqual(self.apps[app]["spec"]["destination"]["namespace"], app)
+        self.resource(app, "CustomResourceDefinition", "services.serving.knative.dev")
+        self.resource(app, "Deployment", "controller")
+        self.resource(app, "Deployment", "net-gateway-api-controller")
+        network = self.resource(app, "ConfigMap", "config-network")["data"]
+        self.assertEqual(network["ingress-class"], "gateway-api.ingress.networking.knative.dev")
+        autoscaler = self.resource(app, "ConfigMap", "config-autoscaler")["data"]
+        self.assertEqual(autoscaler["enable-scale-to-zero"], "true")
+        config = self.resource(app, "ConfigMap", "config-gateway")["data"]
+        for key in ("external-gateways", "local-gateways"):
+            gateway, = yaml.safe_load(config[key])
+            self.assertEqual(gateway["class"], "envoy")
+            self.assertEqual(gateway["gateway"], "envoy-gateway-system/core-platform")
+        for doc in self.resources[app]:
+            self.assertNotIn(doc["kind"], ("Gateway", "GatewayClass"))
+            self.assertNotEqual(doc.get("spec", {}).get("type"), "LoadBalancer")
+
+    def test_longhorn(self):
+        app = "longhorn"
+        self.assertEqual(self.apps[app]["spec"]["destination"]["namespace"], "longhorn-system")
+        driver = self.resource(app, "Deployment", "longhorn-driver-deployer")
+        containers = driver["spec"]["template"]["spec"]["containers"]
+        env = {e["name"]: e.get("value") for c in containers for e in c.get("env", [])}
+        self.assertEqual(env["KUBELET_ROOT_DIR"], "/var/lib/k0s/kubelet")
+        classes = [r for r in self.resources[app] if r["kind"] == "StorageClass"]
+        self.assertEqual(len(classes), 3)
+        settings = {}
+        for sc in classes:
+            name = sc["metadata"]["name"]
+            self.assertEqual(sc["provisioner"], "driver.longhorn.io")
+            self.assertEqual(sc["volumeBindingMode"], "WaitForFirstConsumer")
+            self.assertEqual(sc["reclaimPolicy"], "Retain")
+            self.assertIs(sc["allowVolumeExpansion"], True)
+            default = sc["metadata"].get("annotations", {}).get("storageclass.kubernetes.io/is-default-class")
+            self.assertEqual(default == "true", name == "longhorn-standard")
+            settings[name] = (sc["parameters"]["numberOfReplicas"], sc["parameters"]["dataLocality"])
+        self.assertEqual(settings, {
+            "longhorn-local": ("1", "strict-local"),
+            "longhorn-standard": ("2", "disabled"),
+            "longhorn-critical": ("3", "disabled"),
+        })
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
