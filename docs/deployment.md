@@ -35,6 +35,13 @@ The [Contabo root](../kubernetes/bootstrap/contabo/argocd-root.yaml) syncs
 [Argo CD's own k0s Chart](../kubernetes/apps-contabo/argocd.yaml) from `main`.
 Edit its version or values in Git for routine upgrades.
 
+The [Envoy Gateway application](../kubernetes/apps-contabo/envoy-gateway.yaml) manages
+the controller, Gateway API and Envoy CRDs, and the [internal gateway](../kubernetes/apps-contabo/envoy-gateway/gateway.yaml).
+The `core-platform` HTTP listener uses a ClusterIP and accepts routes from
+`envoy-gateway-system` only. Public DNS, TLS and application traffic stay on Timeweb.
+
+After sync, check the gateway with `kubectl -n envoy-gateway-system wait gateway/core-platform --for=condition=Programmed --timeout=5m`.
+
 For initial setup or recovery, run [Kubernetes Bootstrap](../.github/workflows/kubernetes-bootstrap.yml)
 on `main` with `target=contabo` and `bootstrap-argocd`. It applies the same Chart over
 SSH before creating the root application. Revert a broken Chart in `main` before recovery.
