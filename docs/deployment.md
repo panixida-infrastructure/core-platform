@@ -37,10 +37,15 @@ Edit its version or values in Git for routine upgrades.
 
 The [Envoy Gateway application](../kubernetes/apps-contabo/envoy-gateway.yaml) manages
 the controller, Gateway API and Envoy CRDs, and the [internal gateway](../kubernetes/apps-contabo/envoy-gateway/gateway.yaml).
-The `core-platform` HTTP listener uses a ClusterIP and accepts routes from
-`envoy-gateway-system` only. Public DNS, TLS and application traffic stay on Timeweb.
+The `core-platform` HTTP listener accepts routes from `envoy-gateway-system` and
+`tactical-heroes-admin-development`. Public DNS, TLS and application traffic stay on Timeweb.
 
 After sync, check the gateway with `kubectl -n envoy-gateway-system wait gateway/core-platform --for=condition=Programmed --timeout=5m`.
+
+[Knative Serving](../kubernetes/apps-contabo/knative-serving/kustomization.yaml) uses
+Gateway API and supports scale-to-zero. Both gateway entries point to the same
+internal ClusterIP. Move cluster-local routes to a separate internal gateway before
+exposing any listener publicly.
 
 For initial setup or recovery, run [Kubernetes Bootstrap](../.github/workflows/kubernetes-bootstrap.yml)
 on `main` with `target=contabo` and `bootstrap-argocd`. It applies the same Chart over

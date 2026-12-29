@@ -1,0 +1,48 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - https://github.com/knative/serving/releases/download/knative-v1.24.2/serving-core.yaml
+  - https://github.com/knative-extensions/net-gateway-api/releases/download/knative-v1.24.1/net-gateway-api.yaml
+patches:
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: config-network
+        namespace: knative-serving
+      data:
+        ingress-class: gateway-api.ingress.networking.knative.dev
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: config-gateway
+        namespace: knative-serving
+      data:
+        external-gateways: &gateway |
+          - class: envoy
+            gateway: envoy-gateway-system/core-platform
+            supported-features:
+              - HTTPRouteRequestTimeout
+        local-gateways: *gateway
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: config-autoscaler
+        namespace: knative-serving
+      data:
+        enable-scale-to-zero: "true"
+  - target:
+      kind: ClusterRole
+      name: knative-gateway-api-admin
+    patch: |-
+      - op: remove
+        path: /rules
+  - target:
+      kind: Certificate|Image
+      namespace: knative-serving
+    patch: |-
+      - op: add
+        path: /metadata/annotations/argocd.argoproj.io~1sync-wave
+        value: "1"

@@ -151,7 +151,31 @@ jobs:
               .spec.provider.kubernetes.envoyService.type == "ClusterIP" and .spec.provider.kubernetes.envoyDeployment.replicas == 3)
             and any(.kind == "GatewayClass" and .metadata.name == "envoy" and .spec.parametersRef.namespace == $ns)
             and any(.kind == "Gateway" and .metadata.name == "core-platform" and .spec.gatewayClassName == "envoy"
-              and .metadata.namespace == $ns and any(.spec.listeners[]; .name == "http" and .port == 80))
+              and .metadata.namespace == $ns and any(.spec.listeners[]; .name == "http" and .port == 80
+                and (.allowedRoutes.namespaces | .from == "Selector" and any(.selector.matchExpressions[];
+                  .key == "kubernetes.io/metadata.name" and .operator == "In"
+                  and (.values | sort) == [$ns, "tactical-heroes-admin-development"]))))
+          ' >/dev/null
+
+      - name: Validate Contabo Knative Serving
+        run: |
+          set -euo pipefail
+          app="$(kubectl kustomize kubernetes/apps-contabo | yq 'select(.kind == "Application" and .metadata.name == "knative-serving")')"
+          test "$(yq '.spec.destination.namespace' <<< "$app")" = knative-serving
+          kubectl kustomize "$(yq '.spec.source.path' <<< "$app")" | yq -o=json '
+            (select(.kind == "ConfigMap" and .metadata.name == "config-gateway") | .data |
+              (.["external-gateways"], .["local-gateways"])) |= from_yaml
+          ' | jq -es '
+            any(.kind == "CustomResourceDefinition" and .metadata.name == "services.serving.knative.dev")
+            and any(.kind == "Deployment" and .metadata.name == "controller")
+            and any(.kind == "Deployment" and .metadata.name == "net-gateway-api-controller")
+            and any(.kind == "ConfigMap" and .metadata.name == "config-network"
+              and .data["ingress-class"] == "gateway-api.ingress.networking.knative.dev")
+            and any(.kind == "ConfigMap" and .metadata.name == "config-autoscaler" and .data["enable-scale-to-zero"] == "true")
+            and any(.kind == "ConfigMap" and .metadata.name == "config-gateway"
+              and all(.data["external-gateways", "local-gateways"];
+                length == 1 and .[0].class == "envoy" and .[0].gateway == "envoy-gateway-system/core-platform"))
+            and all(.kind != "Gateway" and .kind != "GatewayClass" and .spec.type != "LoadBalancer")
           ' >/dev/null
 
       - name: Validate Longhorn and Contabo storage classes
