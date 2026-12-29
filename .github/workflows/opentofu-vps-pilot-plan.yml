@@ -1,0 +1,63 @@
+name: OpenTofu VPS Pilot Plan
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opentofu-vps-pilot
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: vps-pilot
+      deployment: false
+    defaults:
+      run:
+        working-directory: opentofu/envs/vps-pilot
+        shell: bash
+    env:
+      TF_IN_AUTOMATION: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: "1.13.14"
+          tofu_wrapper: false
+
+      - name: Check formatting
+        run: tofu fmt -check
+
+      - name: Initialize pilot state and validate
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.TOFU_STATE_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.TOFU_STATE_SECRET_KEY }}
+        run: |
+          tofu init -input=false -lockfile=readonly -no-color
+          tofu validate -no-color
+
+      - name: Plan Contabo VPS
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.TOFU_STATE_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.TOFU_STATE_SECRET_KEY }}
+          CNTB_OAUTH2_CLIENT_ID: ${{ secrets.CNTB_OAUTH2_CLIENT_ID }}
+          CNTB_OAUTH2_CLIENT_SECRET: ${{ secrets.CNTB_OAUTH2_CLIENT_SECRET }}
+          CNTB_OAUTH2_USER: ${{ secrets.CNTB_OAUTH2_USER }}
+          CNTB_OAUTH2_PASS: ${{ secrets.CNTB_OAUTH2_PASS }}
+          TF_VAR_ssh_public_key: ${{ secrets.VPS_SSH_PUBLIC_KEY }}
+        run: |
+          for name in CNTB_OAUTH2_CLIENT_ID CNTB_OAUTH2_CLIENT_SECRET CNTB_OAUTH2_USER CNTB_OAUTH2_PASS TF_VAR_ssh_public_key; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing $name in the vps-pilot environment"
+              exit 1
+            fi
+          done
+          tofu plan -input=false -lock-timeout=60s -no-color

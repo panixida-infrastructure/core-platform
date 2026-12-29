@@ -65,6 +65,25 @@ Shared organization values are expected to provide SSH and registry settings, th
 
 ## OpenTofu
 
+### Contabo VPS pilot
+
+`opentofu/envs/vps-pilot` plans one EU Cloud VPS 6 (`V154`, 200 GB SSD,
+one-month term) with Ubuntu 26.04 and an SSH public key for `admin`.
+The pilot uses the existing S3 backend with a separate, locked state key
+`core-platform/vps-pilot.tfstate`. The production workflows only manage Timeweb.
+
+Run **OpenTofu VPS Pilot Plan** manually from a trusted branch. Restrict the
+`vps-pilot` GitHub environment to that branch and set its secrets
+`CNTB_OAUTH2_CLIENT_ID`, `CNTB_OAUTH2_CLIENT_SECRET`, `CNTB_OAUTH2_USER`,
+`CNTB_OAUTH2_PASS` and `VPS_SSH_PUBLIC_KEY` (one Ed25519 public key).
+The job reuses `TOFU_STATE_ACCESS_KEY` and `TOFU_STATE_SECRET_KEY` for S3.
+The first plan should show only `contabo_secret.admin_ssh` and
+`contabo_instance.node_a` to create. The workflow has no apply step and
+does not save a plan. Creating the instance places a paid order. Changes to
+the image or SSH key IDs can trigger a reinstall even with `prevent_destroy`.
+
+### Timeweb production
+
 OpenTofu is wired for the Timeweb Cloud provider:
 
 ```hcl

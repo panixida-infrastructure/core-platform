@@ -54,6 +54,12 @@ jobs:
       - name: Validate
         run: tofu validate
 
+      - name: Validate Contabo VPS pilot without credentials
+        working-directory: opentofu/envs/vps-pilot
+        run: |
+          tofu init -backend=false -input=false -lockfile=readonly
+          tofu validate
+
   kubernetes:
     runs-on: ubuntu-latest
     steps:
