@@ -1,0 +1,13 @@
+[Interface]
+Address = {{ private_address }}/24
+ListenPort = 51820
+MTU = 1420
+PostUp = wg set %i private-key /etc/wireguard/k0s.key
+
+{% for peer in groups['all'] | difference([inventory_hostname]) | sort %}
+[Peer]
+PublicKey = {{ hostvars[peer].peer_key.stdout }}
+Endpoint = {{ hostvars[peer].ansible_host }}:51820
+AllowedIPs = {{ hostvars[peer].private_address }}/32
+PersistentKeepalive = 25
+{% endfor %}

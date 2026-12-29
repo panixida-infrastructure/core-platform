@@ -24,25 +24,8 @@ NODE_SSH_DIR="$(mktemp -d)"
 trap 'rm -rf -- "$NODE_SSH_DIR"' EXIT
 export NODE_SSH_DIR
 
-NODE_IP="$(python3 - <<'PY'
-import os
-import re
-from ipaddress import IPv4Address
-
-entry = re.fullmatch(r"([0-9.]+) ssh-ed25519 [A-Za-z0-9+/=]+", os.environ["SSH_KNOWN_HOSTS"])
-if not entry:
-    raise SystemExit("Expected one known_hosts entry: IPv4 ssh-ed25519 BASE64")
-try:
-    print(IPv4Address(entry[1]))
-except ValueError:
-    raise SystemExit("Invalid SSH host IPv4 address") from None
-PY
-)"
-export NODE_IP
-if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
-  printf '::add-mask::%s\n' "$NODE_IP" "${SSH_KNOWN_HOSTS##* }"
-fi
-printf '%s\n' "$SSH_KNOWN_HOSTS" > "$NODE_SSH_DIR/known_hosts"
+python3 -B scripts/kubernetes/inventory.py "$1"
+mapfile -t addresses < "$NODE_SSH_DIR/addresses"
 printf '%s\n' "$SERVER_SSH_PRIVATE_KEY" > "$NODE_SSH_DIR/identity"
 unset SERVER_SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
 ssh-keygen -l -f "$NODE_SSH_DIR/known_hosts" >/dev/null
@@ -57,15 +40,20 @@ ssh_options=(-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
   -o "UserKnownHostsFile=$NODE_SSH_DIR/known_hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=15)
 
 node_ssh() {
-  ssh -T -S none -i "$NODE_SSH_DIR/identity" "${ssh_options[@]}" "ubuntu@$NODE_IP" "$@"
+  local address="$1"
+  shift
+  ssh -T -S none -i "$NODE_SSH_DIR/identity" "${ssh_options[@]}" "ubuntu@$address" "$@"
 }
 
 node_kubectl() {
-  node_ssh sudo -n k0s kubectl "$@"
+  node_ssh "$controller" sudo -n k0s kubectl "$@"
 }
 
 if [[ "$1" == bootstrap ]]; then
-  node_kubectl wait --for=condition=Ready node/panixida-k0s-a --timeout=60s
+  for controller in "${addresses[@]}"; do
+    if node_kubectl get --raw=/readyz --request-timeout=5s >/dev/null; then break; fi
+  done
+  node_kubectl get --raw=/readyz --request-timeout=5s
   node_kubectl apply -f - < kubernetes/apps-contabo/argocd.yaml
   node_kubectl -n kube-system wait chart.helm.k0sproject.io/argo-cd \
     --for=jsonpath='{.status.releaseName}'=argo-cd --timeout=11m
@@ -77,25 +65,46 @@ if [[ "$1" == bootstrap ]]; then
   exit 0
 fi
 
-ansible-playbook -i "$NODE_IP," -u ubuntu --private-key "$NODE_SSH_DIR/identity" \
+ansible-playbook -i "$NODE_SSH_DIR/inventory.yml" -u ubuntu --private-key "$NODE_SSH_DIR/identity" \
   --ssh-common-args "${ssh_options[*]}" "${ansible_args[@]}" ansible/prepare-node.yml
 
 if [[ "$1" == plan ]]; then
-  k0sctl apply --dry-run --config kubernetes/k0s/contabo.yaml
+  k0sctl apply --dry-run --config "$NODE_SSH_DIR/cluster.yaml"
   exit 0
 fi
 
-node_ssh 'sudo -n systemctl is-active --quiet k0s-ingress && sudo -n nft list chain inet k0s_ingress public_ingress >/dev/null'
-k0sctl apply --config kubernetes/k0s/contabo.yaml
-node_ssh 'sudo -n bash -se' < scripts/kubernetes/verify-node.sh
+for address in "${addresses[@]}"; do
+  node_ssh "$address" 'sudo -n systemctl is-active --quiet k0s-ingress && sudo -n nft list chain inet k0s_ingress public_ingress >/dev/null && sudo -n wg show wg-k0s >/dev/null'
+done
+controller="${addresses[0]}"
+members="$(node_ssh "$controller" 'sudo -n k0s etcd member-list' | jq -er '.members | length')"
+if [[ "$members" == 1 ]]; then
+  node_kubectl wait --for=condition=Ready node/panixida-k0s-a --timeout=60s
+  node_ssh "$controller" 'sudo -n install -d -m 0700 /var/backups/k0s && sudo -n k0s backup --save-path /var/backups/k0s'
+  k0sctl apply --no-drain --config "$NODE_SSH_DIR/first.yaml"
+  node_kubectl wait --for=condition=Ready node/panixida-k0s-a --timeout=300s
+elif [[ "$members" != 2 && "$members" != 3 ]]; then
+  echo 'Unexpected etcd membership' >&2
+  exit 1
+fi
+k0sctl apply --config "$NODE_SSH_DIR/cluster.yaml"
+for address in "${addresses[@]}"; do
+  node_ssh "$address" 'sudo -n bash -se' < scripts/kubernetes/verify-node.sh
+done
 
 python3 - <<'PY'
 import os
 import socket
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 
-try:
-    with socket.create_connection((os.environ["NODE_IP"], 6443), timeout=5):
-        raise SystemExit("Kubernetes API is reachable on the public interface")
-except (TimeoutError, ConnectionRefusedError):
-    print("Kubernetes API is unreachable from the runner")
+def verify(address):
+    try:
+        with socket.create_connection((address, 6443), timeout=5):
+            raise SystemExit("Kubernetes API is reachable on the public interface")
+    except (TimeoutError, ConnectionRefusedError):
+        print("Kubernetes API is unreachable from the runner")
+
+with ThreadPoolExecutor(3) as pool:
+    list(pool.map(verify, (Path(os.environ["NODE_SSH_DIR"]) / "addresses").read_text().splitlines()))
 PY

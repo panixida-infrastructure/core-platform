@@ -163,8 +163,8 @@ Manual workflows:
 - `OpenTofu Apply` applies the selected target after checking its confirmation string.
 - `Kubernetes Bootstrap` sets up Timeweb controllers (`production`) or Argo CD on k0s (`contabo`).
 - `Kubernetes Secrets Sync` copies OpenBao-backed runtime secrets into Kubernetes `Secret` objects for the migrated workloads.
-- `Kubernetes Node Plan` previews Ansible and k0sctl changes on the Contabo node.
-- `Kubernetes Node Apply` prepares the node and installs or updates k0s.
+- `Kubernetes Node Plan` previews Ansible and k0sctl changes on Contabo.
+- `Kubernetes Node Apply` prepares the private network and updates the k0s cluster.
 
 The managed master uses the Base preset (`1675`: 4 CPU, 8 GiB RAM, 60 GiB disk).
 Timeweb provider 1.7.2 reports a successful `twc_k8s_cluster.preset_id` update

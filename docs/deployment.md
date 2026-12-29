@@ -16,16 +16,16 @@ TOFU_STATE_SECRET_KEY
 ## Self-managed Kubernetes
 
 Run [Kubernetes Node Plan](../.github/workflows/kubernetes-node-plan.yml) from `main`
-to preview changes on the Contabo VPS with [Ansible](../ansible/prepare-node.yml)
+to preview changes on the Contabo nodes with [Ansible](../ansible/prepare-node.yml)
 and [k0sctl](../kubernetes/k0s/contabo.yaml).
 
 [Kubernetes Node Apply](../.github/workflows/kubernetes-node-apply.yml) requires
-`apply-k0s` on `main`. It protects the public interface, checks a new SSH session,
-installs k0s and verifies the node, etcd, kube-router and CoreDNS.
-Only SSH, ICMP and DHCP replies are allowed inbound on the public interface.
+`apply-k0s` on `main`. All three controllers run workloads and replicate etcd over
+WireGuard. Only cluster peers can reach the WireGuard port. Before expanding a
+single-member cluster the workflow saves a backup in `/var/backups/k0s` on node a.
 
-Store the verified host key entry (`<IPv4> ssh-ed25519 <base64>`) in the
-`SSH_KNOWN_HOSTS` secret of the `contabo` environment.
+Store one verified `<IPv4> ssh-ed25519 <base64>` entry per line in the
+`SSH_KNOWN_HOSTS` secret of the `contabo` environment, in a, b, c order.
 
 The [Contabo root](../kubernetes/bootstrap/contabo/argocd-root.yaml) syncs
 [Argo CD's own k0s Chart](../kubernetes/apps-contabo/argocd.yaml) from `main`.

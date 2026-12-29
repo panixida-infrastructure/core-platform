@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: Type apply-k0s to prepare the node and apply the cluster configuration
+        description: Type apply-k0s to prepare all three nodes and apply the cluster configuration
         required: true
         type: string
 
@@ -20,7 +20,7 @@ jobs:
   apply:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     environment: contabo
     steps:
       - uses: actions/checkout@v7
@@ -30,7 +30,7 @@ jobs:
       - name: Install Ansible and k0sctl
         run: bash scripts/kubernetes/setup-node-tools.sh
 
-      - name: Prepare the node and verify the cluster
+      - name: Prepare nodes and verify the cluster
         env:
           CONFIRM: ${{ inputs.confirm }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}

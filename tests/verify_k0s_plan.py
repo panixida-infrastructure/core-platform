@@ -8,16 +8,22 @@ import yaml
 
 config = yaml.safe_load(Path("kubernetes/k0s/contabo.yaml").read_text())
 spec = config["spec"]
-node, = spec["hosts"]
-assert node["hostname"] == "panixida-k0s-a"
-assert node["role"] == "controller+worker" and node["noTaints"] is True
-assert not any(flag.startswith("--single") for flag in node.get("installFlags", []))
+for index, (node, suffix) in enumerate(zip(spec["hosts"], "abc", strict=True), 1):
+    assert node["hostname"] == f"panixida-k0s-{suffix}"
+    assert node["role"] == "controller+worker" and node["noTaints"] is True
+    assert not any(flag.startswith("--single") for flag in node.get("installFlags", []))
+    assert node["privateAddress"] == node["k0s"]["config"]["spec"]["api"]["address"] == f"10.77.0.{index}"
+    ssh = node["openSSH"]
+    assert ssh["address"] == "${NODE_IP_" + suffix.upper() + "}" and ssh["user"] == "ubuntu"
+    assert ssh["options"]["StrictHostKeyChecking"] is True
+    assert ssh["options"]["UserKnownHostsFile"] == "${NODE_SSH_DIR}/known_hosts"
 assert spec["k0s"]["config"]["spec"]["storage"]["type"] == "etcd"
+assert spec["k0s"]["config"]["spec"]["network"]["nodeLocalLoadBalancing"]["enabled"] is True
 
-ssh = node.pop("openSSH")
-assert ssh["address"] == "${NODE_IP}" and ssh["user"] == "ubuntu"
-assert ssh["options"]["StrictHostKeyChecking"] is True
-assert ssh["options"]["UserKnownHostsFile"] == "${NODE_SSH_DIR}/known_hosts"
+spec["hosts"] = spec["hosts"][:1]
+node = spec["hosts"][0]
+for key in ("openSSH", "privateAddress", "privateInterface", "k0s"):
+    node.pop(key)
 node["localhost"] = True
 
 subprocess.run(
