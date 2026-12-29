@@ -13,12 +13,26 @@ spec:
     url: https://argoproj.github.io/argo-helm
   forceUpgrade: false
   values: |
+    global:
+      affinity:
+        podAntiAffinity: hard
     dex:
       enabled: false
     applicationSet:
       replicas: 0
     notifications:
       enabled: false
+    redis-ha:
+      enabled: true
+    repoServer:
+      replicas: 2
+      pdb:
+        enabled: true
+        minAvailable: 1
     server:
+      replicas: 2
+      pdb:
+        enabled: true
+        minAvailable: 1
       service:
         type: ClusterIP
