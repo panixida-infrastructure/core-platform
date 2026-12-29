@@ -1,5 +1,3 @@
-"""Limit the pilot order to the reviewed VPS and its public key."""
-
 from http.client import HTTPSConnection
 import json
 import os
@@ -33,7 +31,6 @@ def request(host, method, path, headers, body=None):
 
 
 def ensure_instance_absent():
-    # A previous order can reach Contabo before OpenTofu persists the instance ID.
     form = urlencode({
         "grant_type": "password",
         "client_id": os.environ["CNTB_OAUTH2_CLIENT_ID"],
@@ -66,7 +63,6 @@ def verify(plan):
         raise SystemExit("The VPS configuration differs from the approved pilot.")
     if changes[KEY]["after"]["type"] != "ssh":
         raise SystemExit("The pilot only accepts an SSH key.")
-    # Optional computed attributes may still be unknown in the first plan.
     resources = plan["configuration"]["root_module"]["resources"]
     config = next(item["expressions"] for item in resources if item["address"] == NODE)
     if KEY + ".id" not in config.get("ssh_keys", {}).get("references", []):
