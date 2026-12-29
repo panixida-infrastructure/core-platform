@@ -69,6 +69,13 @@ the first PVC. Check that Longhorn reports three schedulable nodes.
 Volumes are provisioned when a pod uses the claim. Deleting a claim retains the
 volume for manual recovery or cleanup. A local volume stays on its original node.
 
+### Contabo PostgreSQL
+
+The [CloudNativePG application](../kubernetes/apps-contabo/cloudnative-pg.yaml)
+installs the operator and CRDs in the Contabo cluster. The two operator pods
+elect a leader. PostgreSQL clusters and their replication settings are managed
+separately. Verify the operator with `kubectl -n cnpg-system rollout status deployment/cloudnative-pg`.
+
 ## OpenTofu
 
 Choose the same `target` in `OpenTofu Plan` and `OpenTofu Apply`. The default
