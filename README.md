@@ -72,15 +72,24 @@ one-month term) with Ubuntu 26.04 and an SSH public key for `admin`.
 The pilot uses the existing S3 backend with a separate, locked state key
 `core-platform/vps-pilot.tfstate`. The production workflows only manage Timeweb.
 
-Run **OpenTofu VPS Pilot Plan** manually from a trusted branch. Restrict the
-`vps-pilot` GitHub environment to that branch and set its secrets
+Both pilot workflows run manually from `main` and share a concurrency group.
+The `vps-pilot` GitHub environment is restricted to `main` and holds
 `CNTB_OAUTH2_CLIENT_ID`, `CNTB_OAUTH2_CLIENT_SECRET`, `CNTB_OAUTH2_USER`,
 `CNTB_OAUTH2_PASS` and `VPS_SSH_PUBLIC_KEY` (one Ed25519 public key).
-The job reuses `TOFU_STATE_ACCESS_KEY` and `TOFU_STATE_SECRET_KEY` for S3.
-The first plan should show only `contabo_secret.admin_ssh` and
-`contabo_instance.node_a` to create. The workflow has no apply step and
-does not save a plan. Creating the instance places a paid order. Changes to
-the image or SSH key IDs can trigger a reinstall even with `prevent_destroy`.
+Both jobs reuse `TOFU_STATE_ACCESS_KEY` and `TOFU_STATE_SECRET_KEY` for S3.
+
+1. Run **OpenTofu VPS Pilot Plan**. The first plan should show only
+   `contabo_secret.admin_ssh` and `contabo_instance.node_a` to create.
+2. Check the current price, taxes and unpaid orders in Contabo. **OpenTofu VPS
+   Pilot Apply** places a paid monthly order. Start a new run and type
+   `apply-vps-pilot` to confirm. The job creates a fresh plan, checks the VPS
+   settings and looks for an existing server with the same display name.
+   It applies that saved plan on the same runner and removes it on exit.
+
+The pilot rejects updates, replacements and deletes. Changing the image or SSH
+key IDs can trigger a reinstall even with `prevent_destroy`. If an order fails
+or times out, check Contabo and reconcile state before a new run. A pending
+order may not appear in the instance list yet. Re-running the old job is blocked.
 
 ### Timeweb production
 

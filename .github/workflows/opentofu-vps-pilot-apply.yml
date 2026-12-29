@@ -1,0 +1,83 @@
+name: OpenTofu VPS Pilot Apply
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type apply-vps-pilot to order one paid Contabo Cloud VPS 6 in EU (monthly)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opentofu-vps-pilot
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: vps-pilot
+    defaults:
+      run:
+        working-directory: opentofu/envs/vps-pilot
+        shell: bash
+    env:
+      TF_IN_AUTOMATION: "true"
+    steps:
+      - name: Check confirmation
+        working-directory: .
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [[ "$CONFIRM" != "apply-vps-pilot" || "$GITHUB_RUN_ATTEMPT" != "1" ]]; then
+            echo "::error::Start a new manual run with the exact confirmation apply-vps-pilot"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: "1.13.14"
+          tofu_wrapper: false
+
+      - name: Check formatting
+        run: tofu fmt -check
+
+      - name: Initialize pilot state and validate
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.TOFU_STATE_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.TOFU_STATE_SECRET_KEY }}
+        run: |
+          tofu init -input=false -lockfile=readonly -no-color
+          tofu validate -no-color
+
+      - name: Plan, verify and apply the saved pilot plan
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.TOFU_STATE_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.TOFU_STATE_SECRET_KEY }}
+          CNTB_OAUTH2_CLIENT_ID: ${{ secrets.CNTB_OAUTH2_CLIENT_ID }}
+          CNTB_OAUTH2_CLIENT_SECRET: ${{ secrets.CNTB_OAUTH2_CLIENT_SECRET }}
+          CNTB_OAUTH2_USER: ${{ secrets.CNTB_OAUTH2_USER }}
+          CNTB_OAUTH2_PASS: ${{ secrets.CNTB_OAUTH2_PASS }}
+          TF_VAR_ssh_public_key: ${{ secrets.VPS_SSH_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          for name in CNTB_OAUTH2_CLIENT_ID CNTB_OAUTH2_CLIENT_SECRET CNTB_OAUTH2_USER CNTB_OAUTH2_PASS TF_VAR_ssh_public_key; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing $name in the vps-pilot environment"
+              exit 1
+            fi
+          done
+          umask 077
+          plan="$RUNNER_TEMP/vps-pilot.tfplan"
+          trap 'rm -f -- "$plan"' EXIT
+          tofu plan -input=false -lock-timeout=60s -no-color -out="$plan"
+          tofu show -json "$plan" | python3 -B ../../scripts/check-vps-pilot-plan.py
+          tofu apply -input=false -lock-timeout=60s -no-color "$plan"
