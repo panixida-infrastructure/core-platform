@@ -3,6 +3,7 @@ kind: Kustomization
 resources:
   - argocd.yaml
   - cert-manager.yaml
+  - cloudnative-pg.yaml
   - envoy-gateway.yaml
   - knative-serving.yaml
   - longhorn.yaml
