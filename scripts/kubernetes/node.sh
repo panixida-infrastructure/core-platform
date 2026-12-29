@@ -68,16 +68,27 @@ fi
 ansible-playbook -i "$NODE_SSH_DIR/inventory.yml" -u ubuntu --private-key "$NODE_SSH_DIR/identity" \
   --ssh-common-args "${ssh_options[*]}" "${ansible_args[@]}" ansible/prepare-node.yml
 
+controller="${addresses[0]}"
+members="$(node_ssh "$controller" 'sudo -n k0s etcd member-list' | jq -er '.members | length')"
 if [[ "$1" == plan ]]; then
-  k0sctl apply --dry-run --config "$NODE_SSH_DIR/cluster.yaml"
+  config=cluster.yaml
+  if [[ "$members" == 1 ]]; then
+    config=first.yaml
+    echo 'Previewing the first controller. Joining the other two requires a working private network.'
+  fi
+  k0sctl apply --dry-run --config "$NODE_SSH_DIR/$config" 2>&1 | awk '
+    /write k0s configuration/ {print "Write k0s configuration"}
+    /restart the k0s service/ {print "Restart k0s"}
+    /generate a k0s join token/ {print "Join a new node"}
+    /level=fatal/ {print "k0sctl preview failed"}
+    /Apply finished/ {print "k0sctl preview completed"}
+  '
   exit 0
 fi
 
 for address in "${addresses[@]}"; do
   node_ssh "$address" 'sudo -n systemctl is-active --quiet k0s-ingress && sudo -n nft list chain inet k0s_ingress public_ingress >/dev/null && sudo -n wg show wg-k0s >/dev/null'
 done
-controller="${addresses[0]}"
-members="$(node_ssh "$controller" 'sudo -n k0s etcd member-list' | jq -er '.members | length')"
 if [[ "$members" == 1 ]]; then
   node_kubectl wait --for=condition=Ready node/panixida-k0s-a --timeout=60s
   node_ssh "$controller" 'sudo -n install -d -m 0700 /var/backups/k0s && sudo -n k0s backup --save-path /var/backups/k0s'
