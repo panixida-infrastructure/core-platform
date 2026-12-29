@@ -126,6 +126,28 @@ jobs:
             --repo "$(yq '.spec.repository.url' "$chart")" --version "$(yq '.spec.version' "$chart")" \
             --namespace argocd -f - >/dev/null
 
+      - name: Validate Longhorn and Contabo storage classes
+        run: |
+          set -euo pipefail
+          app="$(kubectl kustomize kubernetes/apps-contabo | yq 'select(.kind == "Application" and .metadata.name == "longhorn")')"
+          test "$(yq '.spec.destination.namespace' <<< "$app")" = longhorn-system
+          version="$(yq '.spec.k0s.version | split("+")[0]' kubernetes/k0s/contabo.yaml)"
+          yq '.spec.sources[0].helm.valuesObject' <<< "$app" | helm template longhorn "$(yq '.spec.sources[0].chart' <<< "$app")" \
+            --repo "$(yq '.spec.sources[0].repoURL' <<< "$app")" --version "$(yq '.spec.sources[0].targetRevision' <<< "$app")" \
+            --kube-version "$version" --namespace longhorn-system -f - | yq -o=json '.' | jq -es '
+              any(.metadata.name == "longhorn-driver-deployer" and
+                any(.spec.template.spec.containers[].env[]?; .name == "KUBELET_ROOT_DIR" and .value == "/var/lib/k0s/kubelet"))
+              and all(.kind != "StorageClass" and .metadata.name != "longhorn-storageclass")
+            ' >/dev/null
+          path="$(yq '.spec.sources[1].path' <<< "$app")"
+          yq -o=json '.' "$path"/*.yaml | jq -es '
+            length == 3 and all(.kind == "StorageClass" and .provisioner == "driver.longhorn.io"
+              and .volumeBindingMode == "WaitForFirstConsumer" and .reclaimPolicy == "Retain" and .allowVolumeExpansion)
+            and (map(select(.metadata.annotations["storageclass.kubernetes.io/is-default-class"] == "true").metadata.name) == ["longhorn-standard"])
+            and (map({key: .metadata.name, value: [.parameters.numberOfReplicas, .parameters.dataLocality]}) | from_entries)
+              == {"longhorn-local":["1","strict-local"], "longhorn-standard":["2","disabled"], "longhorn-critical":["3","disabled"]}
+          ' >/dev/null
+
       - name: Validate rendered log collector environment
         run: |
           python3 - <<'PY'

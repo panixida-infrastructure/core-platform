@@ -35,6 +35,21 @@ For initial setup or recovery, run [Kubernetes Bootstrap](../.github/workflows/k
 on `main` with `target=contabo` and `bootstrap-argocd`. It applies the same Chart over
 SSH before creating the root application. Revert a broken Chart in `main` before recovery.
 
+### Contabo storage
+
+The root syncs the [Longhorn application](../kubernetes/apps-contabo/longhorn.yaml).
+Run `Kubernetes Node Apply` after merging the host prerequisites and before creating
+the first PVC. Check that Longhorn reports three schedulable nodes.
+
+| StorageClass | Copies | Use |
+| --- | ---: | --- |
+| `longhorn-local` | 1 | Locally pinned data replicated by the application across nodes |
+| `longhorn-standard` (default) | 2 | General workloads |
+| `longhorn-critical` | 3 | Critical data without application replication |
+
+Volumes are provisioned when a pod uses the claim. Deleting a claim retains the
+volume for manual recovery or cleanup. A local volume stays on its original node.
+
 ## OpenTofu
 
 Choose the same `target` in `OpenTofu Plan` and `OpenTofu Apply`. The default
