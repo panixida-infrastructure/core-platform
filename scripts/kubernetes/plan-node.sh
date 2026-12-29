@@ -32,7 +32,7 @@ if [[ "$actual" != "$(awk '{print $1, $2}' <<< "$SSH_PUBLIC_KEY")" ]]; then
 fi
 unset SSH_PUBLIC_KEY actual
 
-ansible-playbook -i "$NODE_IP," -u admin --private-key "$NODE_SSH_DIR/identity" \
+ansible-playbook -i "$NODE_IP," -u ubuntu --private-key "$NODE_SSH_DIR/identity" \
   --ssh-common-args "-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$NODE_SSH_DIR/known_hosts -o GlobalKnownHostsFile=/dev/null" \
   --check ansible/prepare-node.yml
 

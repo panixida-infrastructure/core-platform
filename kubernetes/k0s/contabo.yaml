@@ -10,7 +10,7 @@ spec:
       uploadBinary: true
       openSSH:
         address: "${NODE_IP}"
-        user: admin
+        user: ubuntu
         keyPath: "${NODE_SSH_DIR}/identity"
         options:
           BatchMode: true

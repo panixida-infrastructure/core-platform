@@ -20,6 +20,10 @@ from `main` in the `contabo` environment. It checks [host preparation](../ansibl
 with Ansible and previews [one combined controller and worker](../kubernetes/k0s/contabo.yaml)
 with k0sctl. The cluster uses etcd and can grow beyond one node.
 
+Both tools connect as `ubuntu` with passwordless sudo. On the first node, Contabo
+reports `admin` in the provisioning API, but only `ubuntu` has the provisioned key
+for interactive SSH access.
+
 Before the first run, verify the server's Ed25519 host key through the provider
 console with `cat /etc/ssh/ssh_host_ed25519_key.pub`. Set the environment variable
 `SSH_KNOWN_HOSTS` in GitHub Actions to a single line `<IPv4> ssh-ed25519 <base64>`

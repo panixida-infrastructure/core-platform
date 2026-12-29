@@ -15,7 +15,7 @@ assert not any(flag.startswith("--single") for flag in node.get("installFlags", 
 assert spec["k0s"]["config"]["spec"]["storage"]["type"] == "etcd"
 
 ssh = node.pop("openSSH")
-assert ssh["address"] == "${NODE_IP}" and ssh["user"] == "admin"
+assert ssh["address"] == "${NODE_IP}" and ssh["user"] == "ubuntu"
 assert ssh["options"]["StrictHostKeyChecking"] is True
 assert ssh["options"]["UserKnownHostsFile"] == "${NODE_SSH_DIR}/known_hosts"
 node["localhost"] = True
