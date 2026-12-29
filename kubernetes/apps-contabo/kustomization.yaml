@@ -7,5 +7,6 @@ resources:
   - envoy-gateway.yaml
   - knative-serving.yaml
   - longhorn.yaml
+  - openbao.yaml
   - postgresql.yaml
   - valkey.yaml
