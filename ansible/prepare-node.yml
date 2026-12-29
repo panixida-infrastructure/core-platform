@@ -3,7 +3,7 @@
   become: true
   gather_facts: true
   tasks:
-    - name: Check the target before planning changes
+    - name: Check the target before preparing the node
       ansible.builtin.assert:
         that:
           - ansible_play_hosts_all | length == 1
@@ -12,6 +12,8 @@
           - ansible_facts.service_mgr == 'systemd'
           - ansible_facts.user_id == 'root'
           - ansible_facts.default_ipv4.interface is defined
+          - ansible_facts.default_ipv6.interface | default(ansible_facts.default_ipv4.interface) == ansible_facts.default_ipv4.interface
+          - ansible_check_mode or ansible_facts.swaptotal_mb == 0
 
     - name: Install node and storage prerequisites
       ansible.builtin.apt:
@@ -20,11 +22,44 @@
           - curl
           - iproute2
           - iptables
+          - nftables
           - nfs-common
           - open-iscsi
         state: present
         auto_install_module_deps: false
-        update_cache: false
+        update_cache: "{{ not ansible_check_mode }}"
+
+    - name: Protect the public interface before Kubernetes can translate incoming traffic
+      ansible.builtin.template:
+        src: k0s-ingress.nft.j2
+        dest: /etc/k0s-ingress.nft
+        owner: root
+        group: root
+        mode: "0600"
+        validate: /usr/sbin/nft --check --file %s
+      register: ingress_rules
+
+    - name: Install the ingress unit required by the controller
+      ansible.builtin.copy:
+        src: k0s-ingress.service
+        dest: /etc/systemd/system/k0s-ingress.service
+        owner: root
+        group: root
+        mode: "0644"
+      register: ingress_unit
+
+    - name: Load the public interface rules and enable them on boot
+      ansible.builtin.systemd_service:
+        name: k0s-ingress.service
+        daemon_reload: "{{ ingress_unit.changed }}"
+        enabled: true
+        state: "{{ 'reloaded' if ingress_rules.changed or ingress_unit.changed else 'started' }}"
+      when: not ansible_check_mode
+
+    - name: Verify active filtering before enabling routing
+      ansible.builtin.command: /usr/sbin/nft list chain inet k0s_ingress public_ingress
+      changed_when: false
+      when: not ansible_check_mode
 
     - name: Load container networking modules on boot
       ansible.builtin.copy:
@@ -36,6 +71,14 @@
         group: root
         mode: "0644"
 
+    - name: Load the modules without rebooting
+      ansible.builtin.command: "modprobe {{ item }}"
+      loop:
+        - overlay
+        - br_netfilter
+      changed_when: false
+      when: not ansible_check_mode
+
     - name: Persist IPv4 forwarding for pod traffic
       ansible.builtin.copy:
         dest: /etc/sysctl.d/90-k0s.conf
@@ -44,3 +87,13 @@
         owner: root
         group: root
         mode: "0644"
+
+    - name: Check current IPv4 forwarding
+      ansible.builtin.command: sysctl -n net.ipv4.ip_forward
+      check_mode: false
+      register: forwarding
+      changed_when: false
+
+    - name: Enable IPv4 forwarding without rebooting
+      ansible.builtin.command: sysctl -w net.ipv4.ip_forward=1
+      when: forwarding.stdout != '1'

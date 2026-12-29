@@ -19,6 +19,11 @@ Run [Kubernetes Node Plan](../.github/workflows/kubernetes-node-plan.yml) from `
 to preview changes on the Contabo VPS with [Ansible](../ansible/prepare-node.yml)
 and [k0sctl](../kubernetes/k0s/contabo.yaml).
 
+[Kubernetes Node Apply](../.github/workflows/kubernetes-node-apply.yml) requires
+`apply-k0s` on `main`. It protects the public interface, checks a new SSH session,
+installs k0s and verifies the node, etcd, kube-router and CoreDNS.
+Only SSH, ICMP and DHCP replies are allowed inbound on the public interface.
+
 Store the verified host key entry (`<IPv4> ssh-ed25519 <base64>`) in the
 `SSH_KNOWN_HOSTS` secret of the `contabo` environment.
 

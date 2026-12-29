@@ -1,0 +1,14 @@
+destroy table inet k0s_ingress
+
+table inet k0s_ingress {
+    chain public_ingress {
+        type filter hook prerouting priority -110; policy accept;
+        iifname != "{{ ansible_facts.default_ipv4.interface }}" return
+        ct state established,related accept
+        meta l4proto { icmp, ipv6-icmp } accept
+        udp sport 67 udp dport 68 accept
+        udp sport 547 udp dport 546 accept
+        tcp dport 22 accept
+        counter drop
+    }
+}

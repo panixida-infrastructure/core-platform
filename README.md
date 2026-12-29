@@ -164,6 +164,7 @@ Manual workflows:
 - `Kubernetes Bootstrap` installs the first Kubernetes controllers and applies the Argo CD root app.
 - `Kubernetes Secrets Sync` copies OpenBao-backed runtime secrets into Kubernetes `Secret` objects for the migrated workloads.
 - `Kubernetes Node Plan` previews Ansible and k0sctl changes on the Contabo node.
+- `Kubernetes Node Apply` prepares the node and installs or updates k0s.
 
 The managed master uses the Base preset (`1675`: 4 CPU, 8 GiB RAM, 60 GiB disk).
 Timeweb provider 1.7.2 reports a successful `twc_k8s_cluster.preset_id` update

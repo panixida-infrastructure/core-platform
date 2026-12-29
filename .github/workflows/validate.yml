@@ -74,7 +74,10 @@ jobs:
         run: bash scripts/kubernetes/setup-node-tools.sh
 
       - name: Check node preparation on the runner
-        run: ansible-playbook -i localhost, -c local --check ansible/prepare-node.yml
+        run: |
+          ansible-playbook -i localhost, -c local --check ansible/prepare-node.yml
+          sed 's/{{ ansible_facts.default_ipv4.interface }}/eth0/' ansible/templates/k0s-ingress.nft.j2 | sudo nft --check --file -
+          systemd-analyze verify ansible/files/k0s-ingress.service
 
       - name: Preview k0s on the runner without SSH
         run: python -B tests/verify_k0s_plan.py
