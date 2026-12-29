@@ -7,6 +7,7 @@ systemctl is-active wg-quick@wg-k0s
 systemctl is-enabled k0s-ingress
 systemctl is-enabled wg-quick@wg-k0s
 nft list chain inet k0s_ingress public_ingress >/dev/null
+nft list chain inet k0s_ingress host_to_service >/dev/null
 
 nodes=(node/panixida-k0s-{a,b,c})
 k0s kubectl wait --for=create "${nodes[@]}" --timeout=300s
