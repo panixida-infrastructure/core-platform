@@ -27,6 +27,10 @@ single-member cluster the workflow saves a backup in `/var/backups/k0s` on node 
 Store one verified `<IPv4> ssh-ed25519 <base64>` entry per line in the
 `SSH_KNOWN_HOSTS` secret of the `contabo` environment, in a, b, c order.
 
+Set `ipv4_only_egress: true` in a node's Ansible host variables to reject new
+outbound IPv6 connections on its public interface. Dual-stack clients can retry
+over IPv4. Remove the setting and run `Kubernetes Node Apply` to restore IPv6.
+
 The [Contabo root](../kubernetes/bootstrap/contabo/argocd-root.yaml) syncs
 [Argo CD's own k0s Chart](../kubernetes/apps-contabo/argocd.yaml) from `main`.
 Edit its version or values in Git for routine upgrades.
