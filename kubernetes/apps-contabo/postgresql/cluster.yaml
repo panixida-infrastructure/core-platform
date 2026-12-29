@@ -1,0 +1,38 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres
+  namespace: postgresql
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  imageName: ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie
+  instances: 3
+  enableSuperuserAccess: false
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: required
+  storage:
+    storageClass: longhorn-local
+    size: 20Gi
+  resources:
+    requests:
+      cpu: "1"
+      memory: 2Gi
+    limits:
+      cpu: "1"
+      memory: 2Gi
+  postgresql:
+    synchronous:
+      method: first
+      number: 1
+      dataDurability: required
+      failoverQuorum: true
+    parameters:
+      synchronous_commit: "on"
+      max_connections: "200"
+      shared_buffers: 512MB
+      max_slot_wal_keep_size: 4GB
+    pg_hba:
+      - hostnossl all all all reject
