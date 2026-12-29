@@ -67,7 +67,7 @@ Shared organization values are expected to provide SSH and registry settings, th
 
 ### Servers
 
-`opentofu/envs/vps-pilot` plans one EU Cloud VPS 6 (`V154`, 200 GB SSD,
+`opentofu/envs/contabo` plans one EU Cloud VPS 6 (`V154`, 200 GB SSD,
 one-month term) with Ubuntu 26.04 and an SSH public key for `admin`.
 The pilot uses the existing S3 backend with a separate, locked state key
 `core-platform/vps-pilot.tfstate`. The production workflows only manage Timeweb.
@@ -76,7 +76,7 @@ Both server workflows run manually from `main` and share the `opentofu-servers` 
 The `contabo` GitHub environment is restricted to `main` and holds
 `API_CLIENT_ID`, `API_CLIENT_SECRET`, `API_USERNAME`, `API_PASSWORD` and
 `SSH_PUBLIC_KEY` (one Ed25519 public key). Both workflows source
-[`provider-env.sh`](opentofu/envs/vps-pilot/provider-env.sh) to map these names
+[`provider-env.sh`](opentofu/envs/contabo/provider-env.sh) to map these names
 to the variables used by the provider and OpenTofu.
 Both jobs reuse `TOFU_STATE_ACCESS_KEY` and `TOFU_STATE_SECRET_KEY` for S3.
 

@@ -20,7 +20,7 @@ jobs:
       deployment: false
     defaults:
       run:
-        working-directory: opentofu/envs/vps-pilot
+        working-directory: opentofu/envs/contabo
         shell: bash
     env:
       TF_IN_AUTOMATION: "true"
