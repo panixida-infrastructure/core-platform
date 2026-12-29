@@ -161,7 +161,8 @@ Manual workflows:
 - `OpenTofu Import Existing Infra` imports known Timeweb resources into remote state using `tofu import`, then shows drift.
 - `OpenTofu Plan` plans the selected target against its S3-backed state.
 - `OpenTofu Apply` applies the selected target after checking its confirmation string.
-- `Kubernetes Bootstrap` installs the first Kubernetes controllers and applies the Argo CD root app.
+- `Kubernetes Bootstrap` installs controllers and the Argo CD root app on Timeweb.
+- `Kubernetes GitOps Bootstrap` installs Argo CD and its separate root app on Contabo.
 - `Kubernetes Secrets Sync` copies OpenBao-backed runtime secrets into Kubernetes `Secret` objects for the migrated workloads.
 - `Kubernetes Node Plan` previews Ansible and k0sctl changes on the Contabo node.
 - `Kubernetes Node Apply` prepares the node and installs or updates k0s.

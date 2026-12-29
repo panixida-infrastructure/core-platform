@@ -107,6 +107,18 @@ jobs:
           helm lint kubernetes/charts/core-platform-workloads
           helm template platform-workloads kubernetes/charts/core-platform-workloads >/tmp/core-platform-workloads.yaml
 
+      - name: Render Contabo GitOps manifests
+        run: |
+          set -euo pipefail
+          root="$(yq '.spec.source.path' kubernetes/bootstrap/contabo/argocd-root.yaml)"
+          test "$root" = kubernetes/apps-contabo
+          kubectl kustomize "$root" >/dev/null
+          chart=kubernetes/bootstrap/contabo/argocd.yaml
+          name="$(yq '.spec.chartName' "$chart")"
+          yq '.spec.values' "$chart" | helm template argo-cd "${name#*/}" \
+            --repo "$(yq '.spec.repository.url' "$chart")" --version "$(yq '.spec.version' "$chart")" \
+            --namespace argocd -f - >/dev/null
+
       - name: Validate rendered log collector environment
         run: |
           python3 - <<'PY'

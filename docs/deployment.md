@@ -27,6 +27,11 @@ Only SSH, ICMP and DHCP replies are allowed inbound on the public interface.
 Store the verified host key entry (`<IPv4> ssh-ed25519 <base64>`) in the
 `SSH_KNOWN_HOSTS` secret of the `contabo` environment.
 
+Run [Kubernetes GitOps Bootstrap](../.github/workflows/kubernetes-gitops-bootstrap.yml)
+on `main` with `bootstrap-argocd`. k0s installs Argo CD with an internal service.
+The [Contabo root](../kubernetes/bootstrap/contabo/argocd-root.yaml) syncs only
+[`kubernetes/apps-contabo`](../kubernetes/apps-contabo) from `main`.
+
 ## OpenTofu
 
 Choose the same `target` in `OpenTofu Plan` and `OpenTofu Apply`. The default
