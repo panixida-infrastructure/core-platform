@@ -1,5 +1,5 @@
 variable "ssh_public_key" {
-  description = "OpenSSH Ed25519 public key for the pilot administrator."
+  description = "OpenSSH Ed25519 public key for the cluster administrator."
   type        = string
   sensitive   = true
   nullable    = false
@@ -27,8 +27,15 @@ resource "contabo_secret" "admin_ssh" {
   value = trimspace(var.ssh_public_key)
 }
 
-resource "contabo_instance" "node_a" {
-  display_name = "panixida-k0s-a"
+moved {
+  from = contabo_instance.node_a
+  to   = contabo_instance.node["a"]
+}
+
+resource "contabo_instance" "node" {
+  for_each = toset(["a", "b", "c"])
+
+  display_name = "panixida-k0s-${each.key}"
   product_id   = "V154" # Cloud VPS 6, 200 GB SSD
   region       = "EU"
   period       = 1
