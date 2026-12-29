@@ -1,24 +1,35 @@
 name: OpenTofu Plan
+run-name: OpenTofu Plan (${{ inputs.target }})
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: OpenTofu environment (production = Timeweb, contabo = Cloud VPS 6)
+        type: choice
+        default: production
+        options:
+          - production
+          - contabo
 
 permissions:
   contents: read
 
 concurrency:
-  group: opentofu-production
+  group: opentofu-${{ inputs.target }}
   cancel-in-progress: false
 
 env:
   TF_IN_AUTOMATION: "true"
-  TF_VAR_twc_token: ${{ secrets.TIMEWEB_TOKEN }}
-  AWS_ACCESS_KEY_ID: ${{ secrets.TOFU_STATE_ACCESS_KEY }}
-  AWS_SECRET_ACCESS_KEY: ${{ secrets.TOFU_STATE_SECRET_KEY }}
 
 jobs:
-  plan:
+  production:
+    if: inputs.target == 'production'
     runs-on: ubuntu-latest
+    env:
+      TF_VAR_twc_token: ${{ secrets.TIMEWEB_TOKEN }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.TOFU_STATE_ACCESS_KEY }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.TOFU_STATE_SECRET_KEY }}
     defaults:
       run:
         working-directory: opentofu/envs/production
@@ -60,3 +71,48 @@ jobs:
 
       - name: Plan
         run: tofu plan -input=false -no-color
+
+  contabo:
+    if: inputs.target == 'contabo' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: contabo
+      deployment: false
+    defaults:
+      run:
+        working-directory: opentofu/envs/contabo
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: opentofu/setup-opentofu@v2.0.2
+        with:
+          tofu_version: "1.13.14"
+          tofu_wrapper: false
+
+      - name: Check formatting
+        run: tofu fmt -check
+
+      - name: Initialize server state and validate
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.TOFU_STATE_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.TOFU_STATE_SECRET_KEY }}
+        run: |
+          tofu init -input=false -lockfile=readonly -no-color
+          tofu validate -no-color
+
+      - name: Plan servers
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.TOFU_STATE_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.TOFU_STATE_SECRET_KEY }}
+          API_CLIENT_ID: ${{ secrets.API_CLIENT_ID }}
+          API_CLIENT_SECRET: ${{ secrets.API_CLIENT_SECRET }}
+          API_USERNAME: ${{ secrets.API_USERNAME }}
+          API_PASSWORD: ${{ secrets.API_PASSWORD }}
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+        run: |
+          source ./provider-env.sh
+          tofu plan -input=false -lock-timeout=60s -no-color

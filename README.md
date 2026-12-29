@@ -65,26 +65,36 @@ Shared organization values are expected to provide SSH and registry settings, th
 
 ## OpenTofu
 
-### Servers
+Run **OpenTofu Plan** or **OpenTofu Apply** manually and select the same
+`target` for both runs. Each target has its own state, credentials and
+concurrency group.
+
+| Target | Resources | Apply confirmation |
+| --- | --- | --- |
+| `production` (default) | Existing Timeweb infrastructure | `apply-production` |
+| `contabo` | First Cloud VPS 6 and administrator SSH key | `apply-contabo` |
+
+### Contabo
 
 `opentofu/envs/contabo` plans one EU Cloud VPS 6 (`V154`, 200 GB SSD,
 one-month term) with Ubuntu 26.04 and an SSH public key for `admin`.
 The pilot uses the existing S3 backend with a separate, locked state key
-`core-platform/vps-pilot.tfstate`. The production workflows only manage Timeweb.
+`core-platform/vps-pilot.tfstate`.
 
-Both server workflows run manually from `main` and share the `opentofu-servers` concurrency group.
-The `contabo` GitHub environment is restricted to `main` and holds
+The `contabo` jobs run only from `main` and share the `opentofu-contabo`
+concurrency group. The `contabo` GitHub environment holds
 `API_CLIENT_ID`, `API_CLIENT_SECRET`, `API_USERNAME`, `API_PASSWORD` and
 `SSH_PUBLIC_KEY` (one Ed25519 public key). Both workflows source
 [`provider-env.sh`](opentofu/envs/contabo/provider-env.sh) to map these names
 to the variables used by the provider and OpenTofu.
 Both jobs reuse `TOFU_STATE_ACCESS_KEY` and `TOFU_STATE_SECRET_KEY` for S3.
 
-1. Run **OpenTofu Plan (Servers)**. The first plan should show only
+1. Run **OpenTofu Plan** with `target=contabo`. The first plan should show only
    `contabo_secret.admin_ssh` and `contabo_instance.node_a` to create.
 2. Check the current price, taxes and unpaid orders in Contabo.
-   **OpenTofu Apply (Servers)** places a paid monthly order. Start a new run
-   and type `apply-servers` to confirm. The job creates a fresh plan, checks the VPS
+   **OpenTofu Apply** with `target=contabo` places a paid monthly order. Leave
+   `skip_refresh` off and type `apply-contabo` to confirm.
+   The job creates a fresh plan, checks the VPS
    settings and looks for an existing server with the same display name.
    It applies that saved plan on the same runner and removes it on exit.
 
@@ -161,7 +171,7 @@ vmalert routes capacity, availability, persistence and collection alerts to the
 `core-platform` Telegram topic. See [the Valkey monitoring runbook](docs/valkey-monitoring.md)
 for credentials, thresholds, source limitations and verification.
 To deploy, merge the configuration and run `OpenTofu Apply` with
-`confirm=apply-production`. Re-running it also repeats the connectivity checks.
+`target=production` and `confirm=apply-production`. Re-running it also repeats the connectivity checks.
 Upgrading the tariff restarts the managed service; do not rotate the create-only
 admin password or change the engine type in place (replacement is protected).
 
@@ -184,8 +194,8 @@ Do not commit real tokens or state. In GitHub Actions, `secrets.TIMEWEB_TOKEN` i
 Manual workflows:
 
 - `OpenTofu Import Existing Infra` imports known Timeweb resources into remote state using `tofu import`, then shows drift.
-- `OpenTofu Plan` runs an authoritative plan against the S3-backed state.
-- `OpenTofu Apply` applies the current production configuration after an explicit confirmation string.
+- `OpenTofu Plan` plans the selected target against its S3-backed state.
+- `OpenTofu Apply` applies the selected target after checking its confirmation string.
 - `Kubernetes Bootstrap` installs the first Kubernetes controllers and applies the Argo CD root app.
 - `Kubernetes Secrets Sync` copies OpenBao-backed runtime secrets into Kubernetes `Secret` objects for the migrated workloads.
 - `Ansible Bootstrap` applies server bootstrap through SSH.
