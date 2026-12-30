@@ -167,7 +167,7 @@ class ContaboApps(unittest.TestCase):
         for name, resources in self.resources.items():
             for item in resources:
                 kind, meta = item["kind"], item["metadata"]
-                options = meta.get("annotations", {}).get("argocd.argoproj.io/sync-options", "").split(",")
+                options = (meta.get("annotations") or {}).get("argocd.argoproj.io/sync-options", "").split(",")
                 if kind in ("Cluster", "Database", "DatabaseRole") and item["apiVersion"].startswith("postgresql.cnpg.io/"):
                     self.assertTrue({"Prune=false", "Delete=false"}.issubset(options), meta["name"])
                 if kind == "ConfigMap" and name in ("wireguard-portal", "keycloak"):
