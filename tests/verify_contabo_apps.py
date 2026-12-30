@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from pathlib import Path
 
 import yaml
 
@@ -256,6 +257,36 @@ class ContaboApps(unittest.TestCase):
             account = self.resource("kargo", "ServiceAccount", "kargo-" + role)
             claims = account["metadata"]["annotations"]["rbac.kargo.akuity.io/claims"]
             self.assertEqual(json.loads(claims), {"groups": [f"/kargo-{role}s"]})
+
+    def test_openbao_migration(self):
+        migration = Path("scripts/openbao/postgresql-to-raft.hcl").read_text(encoding="utf-8")
+        seal = read_yaml("kubernetes/charts/core-platform-workloads/values.yaml")["openbao"]["staticSeal"]
+        sts = self.resource("openbao", "StatefulSet", "openbao")
+        spec = sts["spec"]
+        self.assertIn(spec["replicas"], (0, 3))
+        self.assertEqual(spec["persistentVolumeClaimRetentionPolicy"]["whenScaled"], "Retain")
+        server = spec["template"]["spec"]["containers"][0]
+        self.assertEqual(server["readinessProbe"]["httpGet"]["path"], "/v1/sys/health?standbyok=true")
+        env = {item["name"]: item for item in server["env"]}
+        self.assertEqual(env[seal["key"]]["valueFrom"]["secretKeyRef"],
+                         {"name": seal["secretName"], "key": seal["key"]})
+        config = self.resource("openbao", "ConfigMap", "openbao-config")["data"]["extraconfig-from-values.hcl"]
+        self.assertIn(f'current_key_id = "{seal["currentKeyId"]}"', config)
+        self.assertIn(f'current_key = "env://{seal["key"]}"', config)
+        self.assertEqual(env["BAO_RAFT_NODE_ID"]["valueFrom"]["fieldRef"]["fieldPath"], "metadata.name")
+        first = sts["metadata"]["name"] + "-0"
+        addr = env["BAO_CLUSTER_ADDR"]["value"].replace("$(BAO_K8S_POD_NAME)", first)
+        self.assertIn(f'node_id = "{first}"', migration)
+        self.assertIn(f'cluster_addr = "{addr}"', migration)
+        data, = [m for m in server["volumeMounts"] if m["name"] == "data"]
+        for text in (config, migration):
+            self.assertIn(f'path = "{data["mountPath"]}"', text)
+        for i in range(3):
+            peer = env["BAO_API_ADDR"]["value"].replace("$(BAO_K8S_POD_NAME)", f"openbao-{i}")
+            self.assertIn(f'leader_api_addr = "{peer}"', config)
+        ingress, = self.resource("openbao", "NetworkPolicy", "openbao")["spec"]["ingress"]
+        self.assertEqual(ingress["from"], [{"podSelector": spec["selector"]}])
+        self.assertCountEqual([p["port"] for p in ingress["ports"]], [8200, 8201])
 
     def test_keycloak_database(self):
         cluster = self.resource("postgresql", "Cluster", "postgres")["metadata"]
