@@ -36,6 +36,8 @@ spec:
       max_slot_wal_keep_size: 4GB
     pg_hba:
       - hostnossl all all all reject
+      - hostssl telegram_alert_gateway telegram_alert_gateway all scram-sha-256
+      - host all telegram_alert_gateway all reject
       - hostssl keycloak keycloak_user all scram-sha-256
       - host all keycloak_user all reject
       - hostssl wireguard wireguard_user all scram-sha-256

@@ -10,7 +10,7 @@ resources:
   - applications/tactical-heroes-admin.yaml
   - applications/tactical-heroes-admin-kargo.yaml
   - applications/telegram-alert-gateway.yaml
-  - applications/telegram-alert-gateway-kargo.yaml
+  - ../kargo/telegram-alert-gateway
   - applications/universal-parser-demo-gitops.yaml
   - platform/namespaces.yaml
   - platform/coredns.yaml
@@ -21,3 +21,11 @@ resources:
   - platform/certificates.yaml
   - platform/oidc-rbac.yaml
   - platform/routes.yaml
+patches:
+  - target:
+      kind: ProjectConfig
+      name: telegram-alert-gateway
+    patch: |-
+      - op: replace
+        path: /spec/promotionPolicies/0/autoPromotionEnabled
+        value: false

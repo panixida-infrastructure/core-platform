@@ -1,0 +1,116 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: telegram-alert-gateway
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: telegram-alert-gateway
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: telegram-alert-gateway
+        app.kubernetes.io/component: api
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: telegram-alert-gateway-registry
+      containers:
+        - name: api
+          image: ghcr.io/panixida-infrastructure/telegram-alert-gateway/api:{{ .Values.image.tag }}
+          securityContext:
+            {{- include "gateway.security" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            {{- include "gateway.database" . | nindent 12 }}
+            - name: DOTNET_ENVIRONMENT
+              value: Production
+            - name: ASPNETCORE_ENVIRONMENT
+              value: Production
+            - name: ASPNETCORE_HTTP_PORTS
+              value: "8080"
+            - name: BackgroundProcessing__Enabled
+              value: "true"
+            - name: Telegram__ProxyUrl
+              value: ""
+            - name: VictoriaLogs__Endpoint
+              value: https://victorialogs.observability.svc.cluster.local:9428
+            - name: VictoriaLogs__Query
+              value: {{ required "Production log query is required" .Values.env.values.VictoriaLogs__Query | quote }}
+            - name: VictoriaLogs__Username
+              value: collector
+            - name: VictoriaLogs__Password
+              valueFrom:
+                secretKeyRef:
+                  name: victorialogs-credentials
+                  key: password
+            - name: SSL_CERT_DIR
+              value: /etc/ssl/certs:/etc/victorialogs
+            - name: OTEL_SERVICE_NAME
+              value: telegram-alert-gateway
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://otel-collector.observability.svc.cluster.local:4317
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: grpc
+          envFrom:
+            - secretRef:
+                name: telegram-alert-gateway-env
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 384Mi
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            failureThreshold: 30
+            periodSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 20
+          volumeMounts:
+            - name: postgres
+              mountPath: /etc/postgres
+              readOnly: true
+            - name: victorialogs
+              mountPath: /etc/victorialogs
+              readOnly: true
+      volumes:
+        {{- include "gateway.postgresCA" . | nindent 8 }}
+        - name: victorialogs
+          secret:
+            secretName: victorialogs-tls
+            items:
+              - key: ca.crt
+                path: ca.crt
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: telegram-alert-gateway
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: telegram-alert-gateway
+    app.kubernetes.io/component: api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

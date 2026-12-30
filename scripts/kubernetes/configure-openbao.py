@@ -1,5 +1,6 @@
 """Connect the migrated Contabo OpenBao to Keycloak and the local Kubernetes API."""
 
+import argparse
 import base64
 from getpass import getpass
 import json
@@ -65,13 +66,20 @@ def configure(api):
     return api(path + "/client-secret")["value"]
 
 
-def publish_ca():
+GATEWAY = "telegram-alert-gateway"
+GATEWAY_ROLES = {
+    "contabo-telegram-gateway": ("observability", "core-platform/telegram-alert-gateway"),
+    "contabo-telegram-kargo": (GATEWAY, "core-platform/github"),
+}
+
+
+def publish_ca(namespaces=("secrets", "observability")):
     kubectl("get", "node", "panixida-k0s-a")
     encoded = kubectl("-n", "secrets", "get", "secret", "openbao-tls", "-o", "jsonpath={.data.ca\\.crt}")
     ca = base64.b64decode(encoded, validate=True).decode()
     if not ca.startswith("-----BEGIN CERTIFICATE-----") or "PRIVATE KEY" in ca:
         raise SystemExit("Expected the OpenBao CA certificate.")
-    for namespace in ("secrets", "observability"):
+    for namespace in namespaces:
         kubectl("apply", "--server-side", "--field-manager=openbao-setup", "-f", "-", data=json.dumps({
             "apiVersion": "v1", "kind": "ConfigMap",
             "metadata": {"name": "openbao-trust", "namespace": namespace},
@@ -104,9 +112,61 @@ def configure_auth(write, client_secret):
     })
 
 
-def enable_token_review(roles):
-    if roles != ["contabo-observability"]:
+def verify_timeweb_stopped(context):
+    def get(namespace, kind, *args):
+        return json.loads(kubectl("--context", context, "-n", namespace, "get", kind, *args, "-o", "json"))
+
+    if get("argocd", "applications.argoproj.io", "core-platform")["metadata"]["name"] != "core-platform":
+        raise SystemExit("Expected the Timeweb Argo CD root.")
+    deployment = get("observability", "deployment", GATEWAY)
+    status = deployment["status"]
+    if (deployment["spec"].get("replicas") != 0 or status.get("replicas", 0) != 0
+            or status.get("observedGeneration") != deployment["metadata"]["generation"]):
+        raise SystemExit("Wait for the Timeweb gateway to scale to zero.")
+    selector = ",".join(f"{k}={v}" for k, v in deployment["spec"]["selector"]["matchLabels"].items())
+    if not selector or get("observability", "pods", "-l", selector)["items"]:
+        raise SystemExit("Wait for the last Timeweb gateway pod to terminate.")
+    config = get(GATEWAY, "projectconfig.kargo.akuity.io", GATEWAY)
+    if any(p.get("autoPromotionEnabled") for p in config["spec"]["promotionPolicies"]):
+        raise SystemExit("Disable Timeweb auto-promotion first.")
+    for promotion in get(GATEWAY, "promotions.kargo.akuity.io")["items"]:
+        if promotion.get("status", {}).get("phase") not in {"Succeeded", "Aborted", "Failed", "Errored"}:
+            raise SystemExit("Wait for the active Timeweb promotion to finish.")
+
+
+def verify_gateway_database():
+    postgres = kubectl("-n", "postgresql", "get", "cluster.postgresql.cnpg.io", "postgres",
+                       "-o", "jsonpath={.status.currentPrimary}")
+    result = kubectl("-n", "postgresql", "exec", postgres, "-c", "postgres", "--",
+                     "psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-d", "telegram_alert_gateway", "-c",
+                     "SELECT pg_get_userbyid(datdba) = 'telegram_alert_gateway' AND NOT EXISTS "
+                     "(SELECT FROM public.notifications WHERE delivery_status IN ('Pending', 'Processing')) "
+                     "FROM pg_database WHERE datname = current_database()")
+    if result.strip() != "t":
+        raise SystemExit("Check the restored gateway database owner and pending deliveries.")
+
+
+def configure_gateway(write):
+    for role, (namespace, path) in GATEWAY_ROLES.items():
+        write(f"sys/policies/acl/{role}", {
+            "policy": "\n".join('path "secret/data/' + key + '" { capabilities = ["read"] }'
+                                for key in (path, "applications/dotnet-template/registry")),
+        })
+        write(f"auth/kubernetes/role/{role}", {
+            "bound_service_account_names": [GATEWAY + "-external-secrets"],
+            "bound_service_account_namespaces": [namespace],
+            "audience": "openbao", "token_policies": [role],
+            "token_ttl": "10m", "token_max_ttl": "10m",
+        })
+
+
+def check_roles(roles):
+    if "contabo-observability" not in roles or set(roles) - {"contabo-observability", *GATEWAY_ROLES}:
         raise SystemExit("Review restored Kubernetes auth roles before granting TokenReview.")
+
+
+def enable_token_review(roles):
+    check_roles(roles)
     kubectl("apply", "--server-side", "--field-manager=openbao-setup", "-f", "-", data=json.dumps({
         "apiVersion": "rbac.authorization.k8s.io/v1",
         "kind": "ClusterRoleBinding",
@@ -118,9 +178,17 @@ def enable_token_review(roles):
 
 
 if __name__ == "__main__":
-    publish_ca()
-    with admin_session("secrets") as (_, api):
-        secret = configure(api)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--telegram-from-timeweb", metavar="CONTEXT")
+    args = parser.parse_args()
+    if args.telegram_from_timeweb:
+        verify_timeweb_stopped(args.telegram_from_timeweb)
+        verify_gateway_database()
+        publish_ca(("observability", GATEWAY))
+    else:
+        publish_ca()
+        with admin_session("secrets") as (_, api):
+            secret = configure(api)
     token = getpass("OpenBao operator token: ")
 
     def operator(*args, body=None):
@@ -128,6 +196,15 @@ if __name__ == "__main__":
                        'IFS= read -r BAO_TOKEN; export BAO_TOKEN; exec bao "$@"', "sh", *args,
                        data=token + "\n" + (json.dumps(body) if body is not None else ""))
 
-    configure_auth(lambda path, body: operator("write", path, "-", body=body), secret)
-    enable_token_review(json.loads(operator("list", "-format=json", "auth/kubernetes/role")))
-    print("OpenBao authentication ready. Remove the temporary master service client.")
+    def write(path, body):
+        operator("write", path, "-", body=body)
+
+    if args.telegram_from_timeweb:
+        check_roles(json.loads(operator("list", "-format=json", "auth/kubernetes/role")))
+        verify_timeweb_stopped(args.telegram_from_timeweb)
+        configure_gateway(write)
+        print("Telegram gateway and Kargo access configured.")
+    else:
+        configure_auth(write, secret)
+        enable_token_review(json.loads(operator("list", "-format=json", "auth/kubernetes/role")))
+        print("OpenBao authentication ready. Remove the temporary master service client.")
