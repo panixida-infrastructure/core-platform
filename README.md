@@ -67,6 +67,7 @@ Shared organization values are expected to provide SSH and registry settings, th
 
 - [Timeweb Cloud](opentofu/envs/production) — `production` (default)
 - [Contabo](opentofu/envs/contabo) — `contabo`
+- [DNS](opentofu/envs/dns) — `dns`
 
 ### Timeweb production
 

@@ -6,7 +6,7 @@ import re
 import sys
 
 
-def write_inventory(directory, entries, bootstrap):
+def verified_addresses(entries, bootstrap=False):
     addresses = []
     keys = set()
     for line in entries.strip().splitlines():
@@ -27,6 +27,11 @@ def write_inventory(directory, entries, bootstrap):
         raise SystemExit("Duplicate SSH address or host key.")
     if len(addresses) != 3 and not (bootstrap and len(addresses) == 1):
         raise SystemExit("Expected verified SSH host keys in node order a, b, c.")
+    return addresses
+
+
+def write_inventory(directory, entries, bootstrap):
+    addresses = verified_addresses(entries, bootstrap)
     (directory / "addresses").write_text("\n".join(addresses) + "\n")
     (directory / "known_hosts").write_text(entries.strip() + "\n")
     if bootstrap:

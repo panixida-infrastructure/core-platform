@@ -1,0 +1,69 @@
+{
+  "realm": "panixida",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "bruteForceProtected": true,
+  "groups": [
+    {
+      "name": "platform-viewers"
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "kubernetes",
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "fullScopeAllowed": false,
+      "enabled": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "redirectUris": [
+        "http://localhost:8000",
+        "http://localhost:18000",
+        "http://127.0.0.1:8000",
+        "http://127.0.0.1:18000"
+      ],
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "k0s-test",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "k0s-test@example.invalid",
+      "firstName": "Cluster",
+      "lastName": "Viewer",
+      "groups": [
+        "/platform-viewers"
+      ],
+      "requiredActions": ["UPDATE_PASSWORD"],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${K0S_TEST_PASSWORD}",
+          "temporary": true
+        }
+      ]
+    }
+  ]
+}

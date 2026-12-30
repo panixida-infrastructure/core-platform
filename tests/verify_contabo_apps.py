@@ -1,5 +1,6 @@
 """Check all Contabo sources and the platform settings shared across them."""
 
+import json
 import unittest
 
 import yaml
@@ -77,9 +78,14 @@ class ContaboApps(unittest.TestCase):
     def test_public_gateway(self):
         app = "envoy-gateway"
         gateway = self.resource(app, "Gateway", "core-platform-public")["spec"]
-        tls, = [item for item in gateway["listeners"] if item["port"] == 443]
-        self.assertEqual((tls["protocol"], tls["tls"]["mode"]), ("TLS", "Passthrough"))
-        self.assertEqual(tls["allowedRoutes"]["namespaces"]["from"], "Same")
+        tls, = [item for item in gateway["listeners"] if item["name"] == "identity-https"]
+        self.assertEqual((tls["port"], tls["protocol"], tls["tls"]["mode"]), (443, "HTTPS", "Terminate"))
+        allowed = tls["allowedRoutes"]["namespaces"]
+        self.assertEqual(allowed["from"], "Selector")
+        self.assertEqual(allowed["selector"]["matchLabels"]["kubernetes.io/metadata.name"], "identity")
+        cert = self.resource("keycloak", "Certificate", "identity-contabo")["spec"]
+        self.assertEqual(tls["tls"]["certificateRefs"], [{"name": cert["secretName"]}])
+        self.assertEqual(cert["dnsNames"], [tls["hostname"]])
         ref = gateway["infrastructure"]["parametersRef"]
         proxy = self.resource(app, "EnvoyProxy", ref["name"])
         self.assertEqual(proxy["metadata"]["namespace"], "envoy-gateway-system")
@@ -100,6 +106,60 @@ class ContaboApps(unittest.TestCase):
         self.assertEqual(container["name"], "envoy")
         self.assertCountEqual([(p["hostPort"], p["containerPort"], p["protocol"]) for p in container["ports"]],
                               [(80, 10080, "TCP"), (443, 10443, "TCP")])
+
+    def test_keycloak_database(self):
+        cluster = self.resource("postgresql", "Cluster", "postgres")["metadata"]
+        role = self.resource("keycloak", "DatabaseRole", "keycloak-user")
+        db = self.resource("keycloak", "Database", "keycloak")
+        self.assertFalse(any(r["kind"] == "Cluster" for r in self.resources["keycloak"]))
+        for resource in (role, db):
+            self.assertEqual(resource["metadata"]["namespace"], cluster["namespace"])
+            self.assertEqual(resource["spec"]["cluster"]["name"], cluster["name"])
+        self.assertEqual(db["spec"]["owner"], role["spec"]["name"])
+        self.assertEqual(role["spec"]["password"]["mode"], "generate")
+
+        job = self.resource("keycloak", "Job", "keycloak-db-sync")
+        self.assertEqual(job["metadata"]["namespace"], cluster["namespace"])
+        volume, = job["spec"]["template"]["spec"]["volumes"]
+        credentials, ca = [source["secret"] for source in volume["projected"]["sources"]]
+        self.assertEqual(credentials["name"], role["metadata"]["name"] + "-password")
+        self.assertEqual(ca["name"], cluster["name"] + "-ca")
+        self.assertEqual(ca["items"], [{"key": "ca.crt", "path": "ca.crt"}])
+
+        pod = self.resource("keycloak", "Deployment", "keycloak")["spec"]["template"]["spec"]
+        env = {e["name"]: e for e in pod["containers"][0]["env"]}
+        host = f"{cluster['name']}-rw.{cluster['namespace']}.svc"
+        self.assertEqual(env["KC_DB_URL"]["value"], f"jdbc:postgresql://{host}:5432/{db['spec']['name']}"
+                         "?sslmode=verify-full&sslrootcert=/etc/postgres/ca.crt")
+        for key in ("username", "password"):
+            self.assertEqual(env["KC_DB_" + key.upper()]["valueFrom"]["secretKeyRef"],
+                             {"name": "keycloak-db", "key": key})
+
+    def test_cluster_login(self):
+        args = read_yaml("kubernetes/k0s/contabo.yaml")["spec"]["k0s"]["config"]["spec"]["api"]["extraArgs"]
+        route = self.resource("keycloak", "HTTPRoute", "keycloak")["spec"]
+        host, = route["hostnames"]
+        config, = [r for r in self.resources["keycloak"] if r["kind"] == "ConfigMap"]
+        deployment = self.resource("keycloak", "Deployment", "keycloak")
+        volumes = deployment["spec"]["template"]["spec"]["volumes"]
+        volume, = [v for v in volumes if v["name"] == "realm"]
+        self.assertEqual(volume["configMap"]["name"], config["metadata"]["name"])
+        realm = json.loads(config["data"]["panixida-realm.json"])
+        self.assertEqual(args["oidc-issuer-url"], f"https://{host}/realms/{realm['realm']}")
+        client, = [c for c in realm["clients"] if c["clientId"] == args["oidc-client-id"]]
+        self.assertIs(client["publicClient"], True)
+        self.assertEqual(client["attributes"]["pkce.code.challenge.method"], "S256")
+        groups, = [m["config"] for m in client["protocolMappers"]
+                   if m["protocolMapper"] == "oidc-group-membership-mapper"]
+        self.assertEqual(groups["claim.name"], args["oidc-groups-claim"])
+        self.assertEqual(groups["id.token.claim"], "true")
+        self.assertEqual(groups["full.path"], "false")
+        viewer, = realm["users"]
+        self.assertIn("UPDATE_PASSWORD", viewer["requiredActions"])
+        binding = self.resource("keycloak", "RoleBinding", "keycloak-viewers")
+        self.assertEqual(binding["metadata"]["namespace"], "identity")
+        self.assertEqual(binding["roleRef"]["name"], "view")
+        self.assertEqual(binding["subjects"][0]["name"], args["oidc-groups-prefix"] + viewer["groups"][0].strip("/"))
 
     def test_knative_serving(self):
         app = "knative-serving"

@@ -77,11 +77,17 @@ spec:
                 values:
                   - envoy-gateway-system
                   - tactical-heroes-admin-development
-    - name: tls
-      protocol: TLS
+    - name: identity-https
+      hostname: identity.contabo.panixida.ru
+      protocol: HTTPS
       port: 443
       tls:
-        mode: Passthrough
+        mode: Terminate
+        certificateRefs:
+          - name: identity-contabo-tls
       allowedRoutes:
         namespaces:
-          from: Same
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: identity

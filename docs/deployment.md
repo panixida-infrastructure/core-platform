@@ -42,8 +42,8 @@ Both use the same Envoy Gateway controller and separate ClusterIP Services.
 
 After Argo CD syncs, check both gateways with `kubectl -n envoy-gateway-system wait gateway/core-platform gateway/core-platform-public --for=condition=Programmed --timeout=5m`.
 Verify the public DaemonSet is ready on nodes a and b before running `Kubernetes Node Apply`
-to allow IPv4 TCP ports 80 and 443 on those nodes. Port 443 is reserved for TLS
-passthrough with no routes yet. Production DNS and certificates stay on Timeweb.
+to allow IPv4 TCP ports 80 and 443 on those nodes. Envoy terminates TLS for
+`identity.contabo.panixida.ru`. Production still uses `identity.panixida.ru` on Timeweb.
 
 [cert-manager](../kubernetes/apps-contabo/cert-manager.yaml) uses the Gateway API CRDs
 installed by Envoy Gateway. During recovery, if the controller starts before those
@@ -53,6 +53,36 @@ once they are ready.
 For initial setup or recovery, run [Kubernetes Bootstrap](../.github/workflows/kubernetes-bootstrap.yml)
 on `main` with `target=contabo` and `bootstrap-argocd`. It applies the same Chart over
 SSH before creating the root application. Revert a broken Chart in `main` before recovery.
+
+### Contabo identity
+
+[Keycloak](../kubernetes/apps-contabo/keycloak.yaml) imports an isolated realm on first start.
+The shared PostgreSQL 19 cluster hosts the [keycloak database](../kubernetes/apps-contabo/keycloak/database.yaml)
+owned by `keycloak_user`. CloudNativePG generates a new password. After password or CA changes,
+sync the Keycloak application in Argo CD and restart the deployment in `identity`.
+Keep the certificate-based admin context for recovery.
+
+1. On `main`, run `OpenTofu Plan` then `OpenTofu Apply` with `dns` and
+   `apply-dns`. Check both A records against nodes a and b.
+2. Wait for `Certificate/identity-contabo` in `envoy-gateway-system` to be ready.
+   From each controller verify HTTPS and the issuer at
+   `https://identity.contabo.panixida.ru/realms/panixida/.well-known/openid-configuration`.
+3. Run `Kubernetes Node Plan` then `Kubernetes Node Apply` to enable OIDC.
+4. Use [kubelogin](https://github.com/int128/kubelogin) with the private Contabo
+   context. Sign in as `k0s-test` and change the temporary password from
+   `identity/keycloak-viewer-credentials` (key `password`) in a private session.
+
+```bash
+kubectl config set-credentials contabo-viewer --exec-command=kubectl \
+  --exec-api-version=client.authentication.k8s.io/v1beta1 \
+  --exec-arg=oidc-login --exec-arg=get-token --exec-arg=--oidc-client-id=kubernetes \
+  --exec-arg=--oidc-issuer-url=https://identity.contabo.panixida.ru/realms/panixida \
+  --exec-arg=--oidc-pkce-method=S256
+kubectl --user=contabo-viewer auth whoami
+kubectl --user=contabo-viewer auth can-i list pods -n identity     # yes
+kubectl --user=contabo-viewer auth can-i get secrets -n identity   # no
+kubectl --user=contabo-viewer auth can-i list pods -n kube-system  # no
+```
 
 ### Contabo storage
 
@@ -167,7 +197,14 @@ with the CA from `victoriatraces-tls`, user `collector` and the password from
 Choose the same `target` in `OpenTofu Plan` and `OpenTofu Apply`. The default
 `production` target uses Timeweb and requires `apply-production` for changes.
 The [Contabo environment](../opentofu/envs/contabo) uses `target=contabo` on `main`
-and requires `apply-contabo` for the paid order. Only Timeweb supports `skip_refresh`.
+and requires `apply-contabo` for the paid order. Only `production` supports `skip_refresh`.
+
+[`dns`](../opentofu/envs/dns) manages the platform DNS records in Timeweb.
+Run it on `main` with `apply-dns`. The two Contabo addresses come from nodes a and b
+in `SSH_KNOWN_HOSTS`. The Timeweb gateway address is carried over from state.
+Set the optional `TIMEWEB_GATEWAY_IPV4` secret to change it.
+
+For the [first handoff](state.md#dns-handoff), plan and apply `dns` before `production`.
 
 With `target=production`, `OpenTofu Apply` reconciles these resources from `opentofu/envs/production`:
 
@@ -177,7 +214,6 @@ core-platform               Timeweb Managed Kubernetes cluster in MSK-1
 core-platform-infrastructure Infrastructure worker node group with public worker IPv4 for registry/API egress
 postgres                    Managed PostgreSQL cluster in MSK-1
 panixida-storage            S3 bucket for OpenTofu state and platform storage
-panixida.ru DNS records     Platform UI records pointing to Envoy Gateway
 ```
 
 The retired `infrastructure` VM, its floating IP, SSH key, Ansible bootstrap, and Docker Compose deployments are no longer part of the desired state.

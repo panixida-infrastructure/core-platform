@@ -56,6 +56,13 @@ spec:
       spec:
         api:
           sans: [*address_a, *address_b, *address_c]
+          extraArgs:
+            oidc-issuer-url: https://identity.contabo.panixida.ru/realms/panixida
+            oidc-client-id: kubernetes
+            oidc-username-claim: sub
+            oidc-username-prefix: "keycloak:"
+            oidc-groups-claim: groups
+            oidc-groups-prefix: "keycloak:"
         storage:
           type: etcd
         network:

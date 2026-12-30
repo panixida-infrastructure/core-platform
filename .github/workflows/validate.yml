@@ -60,6 +60,12 @@ jobs:
           tofu init -backend=false -input=false -lockfile=readonly
           tofu validate
 
+      - name: Validate DNS without credentials
+        working-directory: opentofu/envs/dns
+        run: |
+          tofu init -backend=false -input=false -lockfile=readonly
+          tofu validate
+
   node-plan:
     runs-on: ubuntu-latest
     timeout-minutes: 10

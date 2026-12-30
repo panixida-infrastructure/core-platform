@@ -52,3 +52,22 @@ Current objects have no age-based expiration under this rule.
 Run the workflow with `reconcile-panixida-storage` as confirmation. It applies
 the tracked rule through the S3 API, keeps other lifecycle rules, and verifies
 versioning and lifecycle configuration after applying the change.
+
+## DNS handoff
+
+The `dns` target stores only DNS state in `core-platform/dns.tfstate`. Use the manual
+workflows on `main` for the first transfer.
+
+1. Plan `dns`. The runner moves the 14 Timeweb record bindings between local state
+   copies and checks that all original IDs remain unchanged. Only the two
+   `identity.contabo.panixida.ru` A records should be created.
+2. Apply `dns` with `apply-dns`. The runner checks the preview again, seeds the DNS
+   state, verifies the IDs and applies a fresh DNS plan. If interrupted, rerun
+   the DNS plan and apply before releasing the old bindings.
+3. Plan `production`. Expect 14 DNS records marked `forget`. Review any other
+   changes before running `apply-production`. The workflow checks the destination
+   IDs before dropping the bindings. The DNS inventory is now the `dns_records`
+   output of `dns`.
+
+Keep `production` and `dns` runs serialized during the handoff. Do not run
+an independent local production apply or use an older branch during the transfer.

@@ -1,15 +1,16 @@
 # Platform Domains
 
-Platform UI endpoints are served by Kubernetes through Envoy Gateway. DNS records point to `kubernetes_gateway_public_ipv4`.
+Timeweb and Contabo serve their own endpoints through Envoy Gateway.
 
 ```text
-identity.panixida.ru   Keycloak
-secrets.panixida.ru    OpenBao
-grafana.panixida.ru    Grafana
-argocd.panixida.ru     Argo CD
-k8s.panixida.ru        Headlamp
-kargo.panixida.ru      Kargo
-sonar.panixida.ru      SonarQube
+identity.panixida.ru           Keycloak (Timeweb)
+identity.contabo.panixida.ru   Keycloak (Contabo test)
+secrets.panixida.ru            OpenBao
+grafana.panixida.ru            Grafana
+argocd.panixida.ru             Argo CD
+k8s.panixida.ru                Headlamp
+kargo.panixida.ru              Kargo
+sonar.panixida.ru              SonarQube
 ```
 
 Application endpoints:
@@ -36,7 +37,7 @@ alerts.panixida.ru
 headlamp.panixida.ru
 ```
 
-The DNS records are managed by OpenTofu in `opentofu/envs/production/dns.tf`.
+The DNS records are managed by OpenTofu in `opentofu/envs/dns/dns.tf`.
 
 TLS certificates for the Kubernetes UI endpoints are issued by cert-manager through the shared Envoy Gateway HTTP listener. The Timeweb LoadBalancer is configured as TCP passthrough, so public HTTPS traffic reaches Envoy Gateway and uses the cert-manager certificates.
 
