@@ -240,18 +240,37 @@ The `valkey` service routes to both instances and is unsafe for writes.
 
 ### Contabo OpenBao
 
-The [OpenBao application](../kubernetes/apps-contabo/openbao.yaml) stages three
-Raft servers on separate nodes with local volumes and TLS. NetworkPolicy blocks
-incoming pod traffic until migration.
-Check `kubectl -n secrets get pods,pvc,pdb,certificate -o wide`. Readiness accepts
-uninitialized servers until migration. There is no Raft quorum yet.
+The [OpenBao application](../kubernetes/apps-contabo/openbao.yaml) holds the
+StatefulSet at zero replicas during the offline migration. Kubernetes retains
+all three PVCs. Never run `bao operator init` on the target.
 
-Keep the target uninitialized. Do not run `bao operator init`. At cutover, stop
-both deployments and [migrate storage](https://openbao.org/docs/commands/operator/migrate/)
-to the volume for `openbao-0` using its node ID and cluster address. Before
-restart, configure the existing seal on all servers, allow peer traffic on
-8200/8201, enable TLS `retry_join` and remove `uninitcode=204`. Verify three Raft
-voters before admitting clients.
+1. Before cutover, verify access to the original static seal key and an
+   operator token. Keep Timeweb OpenBao stopped via GitOps and restore the final
+   PostgreSQL backup into an isolated writable database. The
+   [migrator](https://openbao.org/docs/commands/operator/migrate/) writes a lock.
+2. In Contabo, check `kubectl -n secrets get sts,pods,pvc,certificate`. Wait for
+   zero OpenBao pods, three detached volumes and a ready TLS certificate. Verify
+   all data directories are unused. Stop if any contain previous Raft data.
+3. In a temporary pod using the server image and UID/GID, mount only
+   `data-openbao-0` at `/openbao/data` and the
+   [migration config](../scripts/openbao/postgresql-to-raft.hcl) at `/migrate.hcl`
+   read-only. Inject `BAO_PG_CONNECTION_URL` for the restored database from a
+   temporary Secret. Run `bao operator migrate -config=/migrate.hcl` once.
+   No seal key is needed for the copy. On failure keep replicas at zero and
+   investigate before retrying. Remove the pod and temporary credentials.
+4. Once the copy succeeds and the volume detaches, provision
+   `secrets/openbao-static-seal` out of band with the original
+   `OPENBAO_STATIC_SEAL_KEY` for `static-20260613-1`. Change `ha.replicas` to
+   three in a separate PR. The other servers join over TLS with empty volumes.
+5. Check `bao status` on each pod and `bao operator raft list-peers` with
+   operator access. Verify three unsealed voters on separate nodes, one leader
+   and expected KV versions. Only peer traffic and DNS are allowed during
+   validation. In a follow-up, allow egress to the Kubernetes API and Keycloak,
+   rebind Kubernetes auth and OIDC to Contabo, then enable clients and verify
+   External Secrets synchronization.
+
+For rollback before client writes, stop Contabo via Git, wait for zero pods
+and resume Timeweb against its original database. Never run both copies at once.
 
 ### Contabo metrics
 

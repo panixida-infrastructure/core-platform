@@ -35,9 +35,33 @@ spec:
                 enabled: false
             networkPolicy:
               enabled: true
-              ingress: []
+              ingress:
+                - from:
+                    - podSelector: &peers
+                        matchLabels:
+                          app.kubernetes.io/name: openbao
+                          app.kubernetes.io/instance: openbao
+                          component: server
+                  ports: &peerPorts
+                    - port: 8200
+                      protocol: TCP
+                    - port: 8201
+                      protocol: TCP
+              egress:
+                - to:
+                    - podSelector: *peers
+                  ports: *peerPorts
+                - to:
+                    - namespaceSelector:
+                        matchLabels:
+                          kubernetes.io/metadata.name: kube-system
+                  ports:
+                    - port: 53
+                      protocol: UDP
+                    - port: 53
+                      protocol: TCP
             readinessProbe:
-              path: "/v1/sys/health?standbyok=true&uninitcode=204"
+              path: "/v1/sys/health?standbyok=true"
             resources:
               requests:
                 cpu: 100m
@@ -62,9 +86,13 @@ spec:
                 readOnly: true
             extraEnvironmentVars:
               BAO_CACERT: /openbao/tls/ca.crt
+            extraSecretEnvironmentVars:
+              - envName: OPENBAO_STATIC_SEAL_KEY
+                secretName: openbao-static-seal
+                secretKey: OPENBAO_STATIC_SEAL_KEY
             ha:
               enabled: true
-              replicas: 3
+              replicas: 0
               apiAddr: "https://$(BAO_K8S_POD_NAME).openbao-internal.secrets.svc.cluster.local:8200"
               clusterAddr: "https://$(BAO_K8S_POD_NAME).openbao-internal.secrets.svc.cluster.local:8201"
               disruptionBudget:
@@ -74,7 +102,6 @@ spec:
                 enabled: true
                 setNodeId: true
                 config: |
-                  disable_mlock = true
                   ui = false
 
                   listener "tcp" {
@@ -86,8 +113,19 @@ spec:
                     tls_auto_reload = true
                   }
 
+                  seal "static" {
+                    current_key_id = "static-20260613-1"
+                    current_key = "env://OPENBAO_STATIC_SEAL_KEY"
+                  }
+
                   storage "raft" {
                     path = "/openbao/data"
+                    {{- range $i := until 3 }}
+                    retry_join {
+                      leader_api_addr = "https://openbao-{{ $i }}.openbao-internal.secrets.svc.cluster.local:8200"
+                      leader_ca_cert_file = "/openbao/tls/ca.crt"
+                    }
+                    {{- end }}
                   }
     - repoURL: https://github.com/panixida-infrastructure/core-platform.git
       targetRevision: main
