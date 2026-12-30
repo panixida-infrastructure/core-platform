@@ -1,0 +1,57 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: protect-gitops-data
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: [DELETE]
+        resources: [namespaces, persistentvolumes, persistentvolumeclaims, secrets]
+      - apiGroups: [apiextensions.k8s.io]
+        apiVersions: ["*"]
+        operations: [DELETE]
+        resources: [customresourcedefinitions]
+      - apiGroups: [postgresql.cnpg.io]
+        apiVersions: ["*"]
+        operations: [DELETE]
+        resources: [clusters, databases, databaseroles, backups]
+      - apiGroups: [storage.k8s.io]
+        apiVersions: ["*"]
+        operations: [DELETE]
+        resources: [storageclasses]
+      - apiGroups: [longhorn.io]
+        apiVersions: ["*"]
+        operations: [DELETE]
+        resources: [volumes, backups]
+      - apiGroups: [external-secrets.io]
+        apiVersions: ["*"]
+        operations: [DELETE]
+        resources: [externalsecrets]
+      - apiGroups: [argoproj.io]
+        apiVersions: ["*"]
+        operations: [DELETE]
+        resources: [applications, applicationsets]
+      - apiGroups: [helm.k0sproject.io]
+        apiVersions: ["*"]
+        operations: [DELETE]
+        resources: [charts]
+  validations:
+    - expression: "request.userInfo.username != 'system:serviceaccount:argocd:argocd-application-controller'"
+      message: Argo CD cannot delete protected platform resources.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: protect-gitops-data
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  policyName: protect-gitops-data
+  validationActions: [Deny]

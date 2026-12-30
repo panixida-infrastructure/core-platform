@@ -35,6 +35,14 @@ The [Contabo root](../kubernetes/bootstrap/contabo/argocd-root.yaml) syncs
 [Argo CD's own k0s Chart](../kubernetes/apps-contabo/argocd.yaml) from `main`.
 Edit its version or values in Git for routine upgrades.
 
+Contabo applications prune obsolete resources after the new resources are healthy.
+The [deletion policy](../kubernetes/apps-contabo/prune-protection.yaml) blocks
+direct deletes by the Argo CD controller for the listed resource types, including
+those rendered by Helm. A blocked sync requires review. Restore the manifest in
+Git or retire the resource separately after checking its data and dependents.
+Keep volume retention enabled for StatefulSets. Deletion by other controllers
+and Kubernetes garbage collection are outside this policy.
+
 [Knative Serving](../kubernetes/apps-contabo/knative-serving/kustomization.yaml) sends
 cluster-local routes to [core-platform](../kubernetes/apps-contabo/envoy-gateway/gateway.yaml)
 and external routes to [core-platform-public](../kubernetes/apps-contabo/envoy-gateway/public-gateway.yaml).

@@ -3,8 +3,6 @@ kind: Deployment
 metadata:
   name: wireguard-portal
   namespace: wireguard-portal
-  annotations:
-    argocd.argoproj.io/sync-options: Prune=false
 spec:
   replicas: 1
   strategy:

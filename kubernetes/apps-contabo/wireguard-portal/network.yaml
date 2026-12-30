@@ -3,8 +3,6 @@ kind: Service
 metadata:
   name: wireguard-portal
   namespace: wireguard-portal
-  annotations:
-    argocd.argoproj.io/sync-options: Prune=false
 spec:
   selector:
     app.kubernetes.io/name: wireguard-portal
@@ -17,8 +15,6 @@ kind: NetworkPolicy
 metadata:
   name: wireguard-portal
   namespace: wireguard-portal
-  annotations:
-    argocd.argoproj.io/sync-options: Prune=false
 spec:
   podSelector:
     matchLabels:
@@ -43,8 +39,6 @@ kind: NetworkPolicy
 metadata:
   name: wireguard-reader
   namespace: identity
-  annotations:
-    argocd.argoproj.io/sync-options: Prune=false
 spec:
   podSelector:
     matchLabels:

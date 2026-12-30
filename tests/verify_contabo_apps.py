@@ -16,7 +16,10 @@ class ContaboApps(unittest.TestCase):
         cls.root = read_yaml("kubernetes/bootstrap/contabo/argocd-root.yaml")
         source = cls.root["spec"]["source"]
         cls.apps, cls.resources = {}, {}
-        for app in render("kubectl", "kustomize", source["path"]):
+        cls.entries = render("kubectl", "kustomize", source["path"])
+        for app in cls.entries:
+            if app["kind"] in ("ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"):
+                continue
             name = app["metadata"]["name"]
             if name in cls.apps:
                 raise ValueError(f"Duplicate root entry {name}")
@@ -34,7 +37,7 @@ class ContaboApps(unittest.TestCase):
 
     def test_schemas(self):
         docs = [r for resources in self.resources.values() for r in resources]
-        docs.extend(app for app in self.apps.values() if app["kind"] == "Application")
+        docs.extend(entry for entry in self.entries if entry["kind"] != "Chart")
         validate_schemas([self.root, *docs], self.version)
 
     def test_bootstrap(self):
@@ -106,19 +109,72 @@ class ContaboApps(unittest.TestCase):
         self.assertCountEqual([(p["hostPort"], p["containerPort"], p["protocol"]) for p in container["ports"]],
                               [(80, 10080, "TCP"), (443, 10443, "TCP")])
 
-    def test_portal_prunes_only_retired_config_maps(self):
-        app = "wireguard-portal"
-        sync = self.apps[app]["spec"]["syncPolicy"]
-        self.assertTrue(sync["automated"]["prune"])
-        self.assertIn("PruneLast=true", sync["syncOptions"])
-        for item in self.resources[app]:
-            meta = item["metadata"]
-            annotations = meta.get("annotations", {})
-            if "argocd.argoproj.io/hook" in annotations:
+    def test_prune_after_healthy_sync(self):
+        for entry in self.entries:
+            meta = entry["metadata"]
+            options = meta["annotations"]["argocd.argoproj.io/sync-options"].split(",")
+            self.assertTrue({"Prune=false", "Delete=false"}.issubset(options), meta["name"])
+
+        for app in [self.root, *self.entries]:
+            if app["kind"] != "Application":
                 continue
-            generated = item["kind"] == "ConfigMap" and meta["name"].startswith("wireguard-portal-")
-            options = annotations.get("argocd.argoproj.io/sync-options", "").split(",")
-            self.assertEqual("Prune=false" in options, not generated, meta["name"])
+            with self.subTest(app=app["metadata"]["name"]):
+                policy = app["spec"]["syncPolicy"]
+                automated = policy["automated"]
+                self.assertIs(automated.get("enabled", True), True)
+                self.assertIs(automated["prune"], True)
+                self.assertFalse(automated.get("allowEmpty"))
+                self.assertIn("PruneLast=true", policy["syncOptions"])
+                self.assertNotIn("Prune=false", policy["syncOptions"])
+
+    def test_prune_protection(self):
+        policy, = [r for r in self.entries if r["kind"] == "ValidatingAdmissionPolicy"]
+        binding, = [r for r in self.entries if r["kind"] == "ValidatingAdmissionPolicyBinding"]
+        self.assertEqual(binding["spec"], {"policyName": policy["metadata"]["name"], "validationActions": ["Deny"]})
+
+        def wave(r):
+            return int(r["metadata"].get("annotations", {}).get("argocd.argoproj.io/sync-wave", "0"))
+
+        self.assertLess(wave(policy), wave(binding))
+        self.assertLess(wave(binding), min(map(wave, self.apps.values())))
+        controller, = [r for r in self.resources["argo-cd"] if r["kind"] == "StatefulSet"
+                       and r["metadata"]["name"].endswith("-application-controller")]
+        sa = controller["spec"]["template"]["spec"]["serviceAccountName"]
+        namespace = self.apps["argo-cd"]["spec"]["namespace"]
+        spec = policy["spec"]
+        self.assertEqual(spec["failurePolicy"], "Fail")
+        self.assertEqual(spec["validations"][0]["expression"],
+                         f"request.userInfo.username != 'system:serviceaccount:{namespace}:{sa}'")
+        self.assertNotIn("matchConditions", spec)
+        self.assertEqual(set(spec["matchConstraints"]), {"resourceRules"})
+        protected = set()
+        for rule in spec["matchConstraints"]["resourceRules"]:
+            self.assertEqual(rule["operations"], ["DELETE"])
+            self.assertEqual(rule["apiVersions"], ["*"])
+            self.assertNotIn("resourceNames", rule)
+            group, = rule["apiGroups"]
+            protected.update((group, resource) for resource in rule["resources"])
+        self.assertEqual(protected, {
+            ("", "namespaces"), ("", "persistentvolumes"), ("", "persistentvolumeclaims"), ("", "secrets"),
+            ("apiextensions.k8s.io", "customresourcedefinitions"), ("external-secrets.io", "externalsecrets"),
+            ("postgresql.cnpg.io", "clusters"), ("postgresql.cnpg.io", "databases"),
+            ("postgresql.cnpg.io", "databaseroles"), ("postgresql.cnpg.io", "backups"),
+            ("storage.k8s.io", "storageclasses"), ("longhorn.io", "volumes"), ("longhorn.io", "backups"),
+            ("argoproj.io", "applications"), ("argoproj.io", "applicationsets"), ("helm.k0sproject.io", "charts"),
+        })
+
+    def test_data_retention(self):
+        for name, resources in self.resources.items():
+            for item in resources:
+                kind, meta = item["kind"], item["metadata"]
+                options = meta.get("annotations", {}).get("argocd.argoproj.io/sync-options", "").split(",")
+                if kind in ("Cluster", "Database", "DatabaseRole") and item["apiVersion"].startswith("postgresql.cnpg.io/"):
+                    self.assertTrue({"Prune=false", "Delete=false"}.issubset(options), meta["name"])
+                if kind == "ConfigMap" and name in ("wireguard-portal", "keycloak"):
+                    self.assertNotIn("Prune=false", options, meta["name"])
+                if kind == "StatefulSet" and item["spec"].get("volumeClaimTemplates"):
+                    retention = item["spec"].get("persistentVolumeClaimRetentionPolicy", {})
+                    self.assertEqual(retention.get("whenDeleted", "Retain"), "Retain", meta["name"])
 
     def test_user_vpn_gateway(self):
         ns = "envoy-gateway-system"
