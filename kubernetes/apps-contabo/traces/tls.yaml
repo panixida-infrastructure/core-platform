@@ -1,0 +1,51 @@
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: traces-bootstrap
+  namespace: observability
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: traces-ca
+  namespace: observability
+spec:
+  isCA: true
+  commonName: traces-ca
+  secretName: traces-ca
+  duration: 87600h
+  issuerRef:
+    name: traces-bootstrap
+  privateKey:
+    rotationPolicy: Never
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: traces-ca
+  namespace: observability
+spec:
+  ca:
+    secretName: traces-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: victoriatraces-tls
+  namespace: observability
+spec:
+  secretName: victoriatraces-tls
+  issuerRef:
+    name: traces-ca
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+  ipAddresses:
+    - "127.0.0.1"
+  dnsNames:
+    - victoriatraces
+    - victoriatraces.observability.svc
+    - victoriatraces.observability.svc.cluster.local
