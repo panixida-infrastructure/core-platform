@@ -1,0 +1,35 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: keycloak
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/apps-contabo/keycloak
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/charts/bootstrap-credentials
+      helm:
+        releaseName: keycloak-viewer
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: identity
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m

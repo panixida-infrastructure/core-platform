@@ -15,7 +15,7 @@ spec:
       ref: platform
     - repoURL: https://github.com/panixida-infrastructure/core-platform.git
       targetRevision: main
-      path: kubernetes/charts/victoria-credentials
+      path: kubernetes/charts/bootstrap-credentials
       helm:
         releaseName: victoriametrics
     - repoURL: https://victoriametrics.github.io/helm-charts/

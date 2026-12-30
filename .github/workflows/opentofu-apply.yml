@@ -11,8 +11,9 @@ on:
         options:
           - production
           - contabo
+          - contabo-dns
       confirm:
-        description: Type apply-production for Timeweb or apply-contabo for paid monthly VPS orders
+        description: Type apply-production, apply-contabo-dns or apply-contabo (monthly VPS orders)
         required: true
         type: string
       skip_refresh:
@@ -137,18 +138,19 @@ jobs:
           python3 -B ../../../scripts/timeweb/sync-managed-valkey.py
 
   contabo:
-    if: inputs.target == 'contabo' && github.ref == 'refs/heads/main'
+    if: (inputs.target == 'contabo' || inputs.target == 'contabo-dns') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: contabo
     defaults:
       run:
-        working-directory: opentofu/envs/contabo
+        working-directory: opentofu/envs/${{ inputs.target }}
         shell: bash
     steps:
       - name: Check confirmation
         working-directory: .
         env:
+          TARGET: ${{ inputs.target }}
           CONFIRM: ${{ inputs.confirm }}
           SKIP_REFRESH: ${{ inputs.skip_refresh }}
         run: |
@@ -156,8 +158,8 @@ jobs:
             echo "::error::skip_refresh is only available for production"
             exit 1
           fi
-          if [[ "$CONFIRM" != "apply-contabo" || "$GITHUB_RUN_ATTEMPT" != "1" ]]; then
-            echo "::error::Start a new manual run with the exact confirmation apply-contabo"
+          if [[ "$CONFIRM" != "apply-$TARGET" || "$GITHUB_RUN_ATTEMPT" != "1" ]]; then
+            echo "::error::Start a new manual run with the exact confirmation apply-$TARGET"
             exit 1
           fi
 
@@ -173,7 +175,7 @@ jobs:
       - name: Check formatting
         run: tofu fmt -check
 
-      - name: Initialize server state and validate
+      - name: Initialize state and validate
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.TOFU_STATE_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.TOFU_STATE_SECRET_KEY }}
@@ -182,6 +184,7 @@ jobs:
           tofu validate -no-color
 
       - name: Plan, verify and apply the Contabo plan
+        if: inputs.target == 'contabo'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.TOFU_STATE_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.TOFU_STATE_SECRET_KEY }}
@@ -194,3 +197,12 @@ jobs:
           set -euo pipefail
           source ./provider-env.sh
           bash ../../scripts/contabo-servers.sh apply
+
+      - name: Apply Contabo DNS
+        if: inputs.target == 'contabo-dns'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.TOFU_STATE_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.TOFU_STATE_SECRET_KEY }}
+          TF_VAR_twc_token: ${{ secrets.TIMEWEB_TOKEN }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: bash ../../scripts/contabo-dns.sh apply
