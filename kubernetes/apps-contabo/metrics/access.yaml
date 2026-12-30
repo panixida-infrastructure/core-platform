@@ -17,3 +17,9 @@ spec:
       ports:
         - port: 8428
         - port: 8080
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: vmalert
+      ports:
+        - port: 8428

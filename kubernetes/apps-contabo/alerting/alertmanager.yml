@@ -1,0 +1,15 @@
+route:
+  receiver: telegram-gateway
+  group_by: [alert_owner, environment]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+receivers:
+  - name: telegram-gateway
+    webhook_configs:
+      - url: http://telegram-alert-gateway.observability.svc.cluster.local/api/v1/webhooks/alertmanager
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /etc/gateway/webhook-token
