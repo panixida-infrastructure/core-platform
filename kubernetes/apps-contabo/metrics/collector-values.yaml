@@ -83,7 +83,6 @@ alternateConfig:
           enabled: true
       targets:
         - method: GET
-          disable_keep_alives: true
           endpoints:
             - https://grafana.contabo.panixida.ru/api/health
             - https://identity.contabo.panixida.ru/realms/panixida/.well-known/openid-configuration
