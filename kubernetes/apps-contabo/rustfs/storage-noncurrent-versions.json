@@ -1,0 +1,11 @@
+{
+  "ID": "expire-noncurrent-versions",
+  "Status": "Enabled",
+  "Filter": {},
+  "NoncurrentVersionExpiration": {
+    "NoncurrentDays": 1
+  },
+  "AbortIncompleteMultipartUpload": {
+    "DaysAfterInitiation": 1
+  }
+}

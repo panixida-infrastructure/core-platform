@@ -6,6 +6,17 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "1"
 spec:
+  telemetry:
+    accessLog:
+      settings:
+        - format:
+            type: Text
+            text: |
+              [%START_TIME%] "%REQ(:METHOD)% %REQ(:AUTHORITY)% %PROTOCOL%" %RESPONSE_CODE% %RESPONSE_FLAGS% %BYTES_RECEIVED% %BYTES_SENT% %DURATION% "%REQ(X-REQUEST-ID)%"
+          sinks:
+            - type: File
+              file:
+                path: /dev/stdout
   provider:
     type: Kubernetes
     kubernetes:
@@ -77,3 +88,17 @@ spec:
                 values:
                   - envoy-gateway-system
                   - tactical-heroes-admin-development
+    - name: s3-https
+      hostname: s3.panixida.ru
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: s3-panixida-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: rustfs

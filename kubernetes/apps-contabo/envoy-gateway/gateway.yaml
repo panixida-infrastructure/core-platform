@@ -103,6 +103,20 @@ spec:
           selector:
             matchLabels:
               kubernetes.io/metadata.name: kargo
+    - name: rustfs-https
+      hostname: rustfs.contabo.panixida.ru
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: rustfs-contabo-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: rustfs
     - name: vpn-https
       hostname: vpn.contabo.panixida.ru
       protocol: HTTPS

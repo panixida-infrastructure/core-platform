@@ -1,0 +1,81 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: rustfs
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/apps-contabo/rustfs
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/charts/bootstrap-credentials
+      helm:
+        releaseName: rustfs
+        valuesObject:
+          keys: [RUSTFS_ACCESS_KEY, RUSTFS_SECRET_KEY]
+    - repoURL: https://charts.rustfs.com
+      chart: rustfs
+      targetRevision: 1.1.0
+      helm:
+        releaseName: rustfs
+        valuesObject:
+          replicaCount: 3
+          drivesPerNode: 2
+          storageclass:
+            name: longhorn-local
+            dataStorageSize: 5Gi
+          secret:
+            existingSecret: rustfs-credentials
+          localEndpointHost:
+            autoInject: true
+          serviceAccount:
+            automount: false
+          ingress:
+            enabled: false
+          pdb:
+            create: true
+            maxUnavailable: 1
+          config:
+            rustfs:
+              obs_log_directory: ""
+              obs_environment: production
+              log_level: warn
+          extraEnv:
+            - name: RUSTFS_STORAGE_CLASS_STANDARD
+              value: EC:3
+            - name: RUSTFS_SCANNER_ENABLED
+              value: "true"
+            - name: RUSTFS_CORS_ALLOWED_ORIGINS
+              value: https://tactical-heroes.panixida.ru,https://dev.tactical-heroes.panixida.ru
+            - name: RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS
+              value: https://rustfs.contabo.panixida.ru
+          livenessProbe:
+            initialDelaySeconds: 120
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: rustfs
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m

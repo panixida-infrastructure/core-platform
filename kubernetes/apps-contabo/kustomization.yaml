@@ -13,6 +13,7 @@ resources:
   - metrics.yaml
   - openbao.yaml
   - postgresql.yaml
+  - rustfs.yaml
   - traces.yaml
   - valkey.yaml
   - wireguard-portal.yaml
