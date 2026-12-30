@@ -62,6 +62,7 @@ class PortalTests(unittest.TestCase):
         name = "vpn-dns-test-" + secrets.token_hex(6)
         self.addCleanup(subprocess.run, ["docker", "rm", "-f", name], capture_output=True)
         subprocess.run(["docker", "run", "-d", "--name", name, "--cap-drop", "ALL", "--read-only",
+                        "--cap-add", "NET_BIND_SERVICE", "--security-opt", "no-new-privileges",
                         "--user", "65532:65532", "--sysctl", "net.ipv4.ip_unprivileged_port_start=53",
                         "-p", "127.0.0.1::53/udp", "-p", "127.0.0.1::53/tcp",
                         "-v", f"{APP}/Corefile:/Corefile:ro", image, "-conf", "/Corefile"], check=True)
@@ -80,8 +81,12 @@ class PortalTests(unittest.TestCase):
                 sock.send(packet)
                 return sock.recv(512)
 
-        ports = [int(subprocess.check_output(["docker", "port", name, "53/" + protocol],
-                                             text=True).rsplit(":", 1)[1]) for protocol in ("udp", "tcp")]
+        try:
+            ports = [int(subprocess.check_output(["docker", "port", name, "53/" + protocol],
+                                                 text=True).rsplit(":", 1)[1]) for protocol in ("udp", "tcp")]
+        except subprocess.CalledProcessError:
+            subprocess.run(["docker", "logs", name], check=False)
+            raise
         for _ in range(15):
             try:
                 query("vpn.contabo.panixida.ru", False)
