@@ -1,0 +1,41 @@
+core:
+  admin_user: sync@wgportal.local
+  self_provisioning_allowed: true
+  re_enable_peer_after_user_enable: false
+  import_existing: false
+  restore_state: true
+advanced:
+  start_listen_port: 51821
+  start_cidr_v4: 10.78.0.0/24
+  use_ip_v6: false
+  api_admin_only: true
+  limit_additional_user_peers: 3
+statistics:
+  use_ping_checks: false
+  listening_address: "127.0.0.1:8787"
+database:
+  type: postgres
+  dsn: host=postgres-rw.postgresql.svc port=5432 dbname=wireguard sslmode=verify-full sslrootcert=/etc/postgres/ca.crt
+web:
+  external_url: https://vpn.contabo.panixida.ru
+  request_logging: false
+auth:
+  hide_login_form: true
+  webauthn:
+    enabled: false
+  oidc:
+    - provider_name: keycloak
+      display_name: Keycloak
+      base_url: https://identity.contabo.panixida.ru/realms/panixida
+      client_id: wireguard-portal
+      client_secret: "${OIDC_SECRET}"
+      use_pkce: true
+      pkce_method: S256
+      extra_scopes: [profile, email]
+      registration_enabled: true
+      allowed_user_groups: [/vpn-users]
+      field_map:
+        user_identifier: sub
+        user_groups: groups
+      admin_mapping:
+        admin_group_regex: "^/vpn-admins$"

@@ -91,3 +91,17 @@ spec:
           selector:
             matchLabels:
               kubernetes.io/metadata.name: identity
+    - name: vpn-https
+      hostname: vpn.contabo.panixida.ru
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: vpn-contabo-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: wireguard-portal

@@ -30,10 +30,16 @@ class DnsHandoff(unittest.TestCase):
         with patch.object(dns, "tofu", return_value=json.dumps({"resource_changes": changes})):
             dns.plan(None, None, {"identity": "101"})
 
-    def test_first_plan_preserves_existing_ids_and_creates_only_contabo_pair(self):
+    def test_first_plan_preserves_existing_ids_and_creates_only_contabo_records(self):
         pair = [record("contabo_identity", node, "create") for node in "ab"]
         existing = record("timeweb", "identity", "no-op", "101")
         self.check_plan([existing, *pair])
+        vpn = record("contabo_vpn", None, "create")
+        vpn["change"]["after"]["name"] = "vpn.contabo"
+        self.check_plan([existing, *pair, vpn])
+        vpn["change"]["actions"] = ["delete"]
+        with self.assertRaises(SystemExit):
+            self.check_plan([existing, *pair, vpn])
         self.check_plan([existing, pair[0], record("contabo_identity", "b", "no-op")])
         for bad in (pair, [existing], [record("timeweb", "identity", "no-op", "999"), *pair],
                     [existing, *pair, record("other", "extra", "create")]):

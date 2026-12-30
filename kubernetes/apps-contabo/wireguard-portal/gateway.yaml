@@ -1,0 +1,43 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: vpn-contabo
+  namespace: envoy-gateway-system
+spec:
+  secretName: vpn-contabo-tls
+  issuerRef:
+    name: letsencrypt-production
+    kind: Issuer
+  dnsNames:
+    - vpn.contabo.panixida.ru
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: wireguard-portal
+  namespace: wireguard-portal
+spec:
+  parentRefs:
+    - name: core-platform-public
+      namespace: envoy-gateway-system
+      sectionName: vpn-https
+  hostnames:
+    - vpn.contabo.panixida.ru
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/v1
+        - path:
+            type: Exact
+            value: /api/v0/auth/login
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /
+            statusCode: 302
+    - backendRefs:
+        - name: wireguard-portal
+          port: 8888

@@ -12,6 +12,9 @@ table inet k0s_ingress {
 {% if public_gateway | default(false) %}
         ip daddr {{ ansible_host }} tcp dport { 80, 443 } accept
 {% endif %}
+{% if user_vpn | default(false) %}
+        ip daddr {{ ansible_host }} udp dport 51821 accept
+{% endif %}
 {% if peer_addresses %}
         ip saddr { {{ peer_addresses | join(', ') }} } udp dport 51820 accept
 {% endif %}

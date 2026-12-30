@@ -38,3 +38,5 @@ spec:
       - hostnossl all all all reject
       - hostssl keycloak keycloak_user all scram-sha-256
       - host all keycloak_user all reject
+      - hostssl wireguard wireguard_user all scram-sha-256
+      - host all wireguard_user all reject
