@@ -17,6 +17,8 @@ spec:
       path: kubernetes/charts/bootstrap-credentials
       helm:
         releaseName: keycloak-viewer
+        valuesObject:
+          database: keycloak
   destination:
     server: https://kubernetes.default.svc
     namespace: identity

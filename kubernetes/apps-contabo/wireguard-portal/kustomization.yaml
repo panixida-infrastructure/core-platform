@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - database.yaml
+  - gateway.yaml
+  - portal.yaml
+  - network.yaml
+configMapGenerator:
+  - name: wireguard-portal
+    namespace: wireguard-portal
+    files:
+      - config.yaml
+      - start.sh
+      - reconcile.py

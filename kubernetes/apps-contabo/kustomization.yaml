@@ -14,3 +14,4 @@ resources:
   - postgresql.yaml
   - traces.yaml
   - valkey.yaml
+  - wireguard-portal.yaml

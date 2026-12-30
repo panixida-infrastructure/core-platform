@@ -1,7 +1,8 @@
+{{- with .Values.database }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: keycloak-db-sync
+  name: {{ . }}-db-sync
   namespace: postgresql
   annotations:
     argocd.argoproj.io/hook: Sync
@@ -12,8 +13,8 @@ automountServiceAccountToken: false
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: keycloak-db-sync
-  namespace: identity
+  name: {{ . }}-db-sync
+  namespace: {{ $.Release.Namespace }}
   annotations:
     argocd.argoproj.io/hook: Sync
     argocd.argoproj.io/sync-wave: "-2"
@@ -21,14 +22,14 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["keycloak-db"]
+    resourceNames: ["{{ . }}-db"]
     verbs: ["create", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: keycloak-db-sync
-  namespace: identity
+  name: {{ . }}-db-sync
+  namespace: {{ $.Release.Namespace }}
   annotations:
     argocd.argoproj.io/hook: Sync
     argocd.argoproj.io/sync-wave: "-2"
@@ -36,16 +37,16 @@ metadata:
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: keycloak-db-sync
+  name: {{ . }}-db-sync
 subjects:
   - kind: ServiceAccount
-    name: keycloak-db-sync
+    name: {{ . }}-db-sync
     namespace: postgresql
 ---
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: keycloak-db-sync
+  name: {{ . }}-db-sync
   namespace: postgresql
   annotations:
     argocd.argoproj.io/hook: Sync
@@ -56,7 +57,7 @@ spec:
   backoffLimit: 3
   template:
     spec:
-      serviceAccountName: keycloak-db-sync
+      serviceAccountName: {{ . }}-db-sync
       automountServiceAccountToken: true
       restartPolicy: Never
       securityContext:
@@ -100,13 +101,13 @@ spec:
               body = {
                   "apiVersion": "v1",
                   "kind": "Secret",
-                  "metadata": {"name": "keycloak-db", "namespace": "identity"},
+                  "metadata": {"name": "{{ . }}-db", "namespace": "{{ $.Release.Namespace }}"},
                   "data": {
                       key: b64encode((Path("/database") / key).read_bytes()).decode()
                       for key in ("username", "password", "ca.crt")
                   },
               }
-              api.request("PATCH", "/api/v1/namespaces/identity/secrets/keycloak-db?fieldManager=keycloak-db-sync",
+              api.request("PATCH", "/api/v1/namespaces/{{ $.Release.Namespace }}/secrets/{{ . }}-db?fieldManager={{ . }}-db-sync",
                           json.dumps(body), {
                               "Authorization": "Bearer " + (account / "token").read_text().strip(),
                               "Content-Type": "application/apply-patch+yaml",
@@ -119,7 +120,7 @@ spec:
           projected:
             sources:
               - secret:
-                  name: keycloak-user-password
+                  name: {{ . }}-user-password
                   items:
                     - key: username
                       path: username
@@ -130,3 +131,4 @@ spec:
                   items:
                     - key: ca.crt
                       path: ca.crt
+{{- end }}

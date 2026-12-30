@@ -43,6 +43,17 @@ resource "twc_dns_rr" "contabo_identity" {
   }
 }
 
+resource "twc_dns_rr" "contabo_vpn" {
+  zone_id = data.twc_dns_zone.panixida_ru.id
+  name    = "vpn.contabo"
+  type    = "A"
+  value   = var.contabo_gateway_addresses["a"]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 output "timeweb_gateway_ipv4" {
   value     = var.kubernetes_gateway_public_ipv4
   sensitive = true
@@ -51,6 +62,9 @@ output "timeweb_gateway_ipv4" {
 output "dns_records" {
   value = merge(
     { for key, name in local.timeweb_records : key => "${name}.panixida.ru" },
-    { contabo_identity = "identity.contabo.panixida.ru" }
+    {
+      contabo_identity = "identity.contabo.panixida.ru"
+      contabo_vpn      = "vpn.contabo.panixida.ru"
+    }
   )
 }

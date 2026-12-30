@@ -1,0 +1,123 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wireguard-portal
+  namespace: wireguard-portal
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wireguard-portal
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wireguard-portal
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: panixida-k0s-a
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        fsGroup: 65532
+      containers:
+        - name: portal
+          image: wgportal/wg-portal:v2.4.0@sha256:b5f636d4eb8c4fb5e5d37f53ac5d582fdc8cb100fa714758b16062a7b1708f5a
+          command: [/bin/sh, /app/config/start.sh]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: [NET_ADMIN]
+          ports:
+            - name: http
+              containerPort: 8888
+            - name: tunnel
+              containerPort: 51821
+              hostPort: 51821
+              protocol: UDP
+          env:
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef: {name: wireguard-db, key: username}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: {name: wireguard-db, key: password}
+            - name: OIDC_SECRET
+              valueFrom:
+                secretKeyRef: {name: wireguard-keycloak, key: portal}
+            - name: WG_PORTAL_CORE_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: wireguard-credentials, key: password}
+            - name: WG_PORTAL_CORE_ADMIN_API_TOKEN
+              valueFrom:
+                secretKeyRef: {name: wireguard-credentials, key: api-token}
+            - name: WG_PORTAL_DATABASE_ENCRYPTION_PASSPHRASE
+              valueFrom:
+                secretKeyRef: {name: wireguard-credentials, key: encryption}
+            - name: WG_PORTAL_WEB_SESSION_SECRET
+              valueFrom:
+                secretKeyRef: {name: wireguard-credentials, key: session}
+            - name: WG_PORTAL_WEB_CSRF_SECRET
+              valueFrom:
+                secretKeyRef: {name: wireguard-credentials, key: csrf}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          readinessProbe:
+            httpGet: {path: /api/v0/auth/providers, port: http}
+          volumeMounts:
+            - {name: config, mountPath: /app/config, readOnly: true}
+            - {name: ca, mountPath: /etc/postgres, readOnly: true}
+            - {name: access, mountPath: /access, readOnly: true}
+        - name: reconcile
+          image: python:3.14.8-alpine@sha256:f6a589d43c42b9e7f7dc67a12d37132491f362859a5d750607710cc56da3bc72
+          command: [python, -IBu, /app/config/reconcile.py]
+          securityContext: &restricted
+            runAsNonRoot: true
+            runAsUser: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: PORTAL_TOKEN
+              valueFrom:
+                secretKeyRef: {name: wireguard-credentials, key: api-token}
+            - name: READER_SECRET
+              valueFrom:
+                secretKeyRef: {name: wireguard-keycloak, key: reader}
+            - name: GROUP_ID
+              valueFrom:
+                secretKeyRef: {name: wireguard-keycloak, key: group-id}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 64Mi}
+          readinessProbe:
+            exec:
+              command: [sh, -ec, 'test $(($(date +%s) - $(stat -c %Y /access/peers))) -lt 60']
+          volumeMounts:
+            - {name: config, mountPath: /app/config, readOnly: true}
+            - {name: access, mountPath: /access}
+        - name: kubernetes-api
+          image: alpine/socat:1.8.1.3@sha256:c20bdf9720e300a0bf4995b28f795e45ff76ad1ad154a659e8e5f4e8e91e9ef6
+          args: ["TCP4-LISTEN:6443,reuseaddr,fork,max-children=64", "TCP4:kubernetes.default.svc:443"]
+          securityContext: *restricted
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+      volumes:
+        - name: config
+          configMap:
+            name: wireguard-portal
+        - name: ca
+          secret:
+            secretName: wireguard-db
+            items:
+              - {key: ca.crt, path: ca.crt}
+        - name: access
+          emptyDir:
+            medium: Memory

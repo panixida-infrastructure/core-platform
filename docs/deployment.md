@@ -84,6 +84,38 @@ kubectl --user=contabo-viewer auth can-i get secrets -n identity   # no
 kubectl --user=contabo-viewer auth can-i list pods -n kube-system  # no
 ```
 
+### Contabo user VPN
+
+[WireGuard Portal](../kubernetes/apps-contabo/wireguard-portal.yaml) runs on node A.
+The pod owns `wg-users` (10.78.0.0/24), separate from the hosts' `wg-k0s`.
+If A fails the user VPN is unavailable. Keep the private admin context for recovery.
+
+1. Plan and apply `dns`, then run Kubernetes Node Plan and Apply for Contabo.
+   Check the certificate for `vpn.contabo.panixida.ru` and UDP 51821 on A only.
+2. Once Argo CD creates the namespace, run
+   `python scripts/kubernetes/configure-vpn.py` with a private Contabo admin context.
+   The portal waits for `wireguard-keycloak` until this succeeds. The script forwards
+   Keycloak to loopback, prompts for a temporary master service client, registers
+   the two clients in the existing realm and stores their credentials in Kubernetes.
+   If there is no admin yet, use [Keycloak admin recovery](https://www.keycloak.org/server/bootstrap-admin-recovery)
+   during a maintenance window with Keycloak stopped. Remove the temporary client
+   afterwards. The reader uses the `kc-admin-api` client scope
+   and the `realm-management/view-users` role. Setup verifies access to the group.
+3. Grant direct membership in `/vpn-users`. Reserve additional `/vpn-admins`
+   membership for trusted portal administrators. Sign in at
+   [VPN](https://vpn.contabo.panixida.ru) and create one peer per device.
+   Keep `wireguard-credentials` with the encrypted PostgreSQL data during recovery.
+4. In a separate kubeconfig use `https://10.78.0.1:6443`, TLS server name
+   `kubernetes.default.svc`, the cluster CA and the OIDC user above. Check
+   `kubectl auth whoami`. The TCP relay preserves API authentication and RBAC.
+   No other client traffic is forwarded.
+
+Disable a test account in Keycloak or remove its VPN membership. Check that all
+its peers disappear, its tunnel stops passing traffic and another user's access
+survives. The controller polls every 20 seconds. On failed checks, firewall grants
+expire within 60 seconds of the last successful snapshot. Restoring membership
+requires a portal administrator to re-enable the account and issue fresh keys.
+
 ### Contabo storage
 
 The root syncs the [Longhorn application](../kubernetes/apps-contabo/longhorn.yaml).
