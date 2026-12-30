@@ -46,7 +46,45 @@ spec:
               obs_log_directory: ""
               obs_environment: production
               log_level: warn
+          extraVolumes:
+            - name: issuer
+              configMap:
+                name: rustfs-issuer
+          extraVolumeMounts:
+            - name: issuer
+              mountPath: /etc/hosts
+              subPath: hosts
+              readOnly: true
           extraEnv:
+            - name: RUSTFS_BROWSER_REDIRECT_URL
+              value: https://rustfs.contabo.panixida.ru
+            - name: RUSTFS_OUTBOUND_ALLOW_ORIGINS
+              value: https://identity.contabo.panixida.ru
+            - name: RUSTFS_IDENTITY_OPENID_ENABLE
+              value: "on"
+            - name: RUSTFS_IDENTITY_OPENID_CONFIG_URL
+              value: https://identity.contabo.panixida.ru/realms/panixida
+            - name: RUSTFS_IDENTITY_OPENID_CLIENT_ID
+              value: rustfs
+            - name: RUSTFS_IDENTITY_OPENID_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: rustfs-keycloak
+                  key: client-secret
+            - name: RUSTFS_IDENTITY_OPENID_DISPLAY_NAME
+              value: Keycloak
+            - name: RUSTFS_IDENTITY_OPENID_REDIRECT_URI
+              value: https://rustfs.contabo.panixida.ru/rustfs/admin/v3/oidc/callback/default
+            - name: RUSTFS_IDENTITY_OPENID_REDIRECT_URI_DYNAMIC
+              value: "off"
+            - name: RUSTFS_IDENTITY_OPENID_SCOPES
+              value: openid,profile,email
+            - name: RUSTFS_IDENTITY_OPENID_CLAIM_NAME
+              value: rustfs_policies
+            - name: RUSTFS_IDENTITY_OPENID_GROUPS_CLAIM
+              value: rustfs_policies
+            - name: RUSTFS_IDENTITY_OPENID_ROLES_CLAIM
+              value: rustfs_policies
             - name: RUSTFS_STORAGE_CLASS_STANDARD
               value: EC:3
             - name: RUSTFS_SCANNER_ENABLED

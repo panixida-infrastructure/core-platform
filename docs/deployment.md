@@ -196,6 +196,14 @@ through the VPN. The public endpoint `https://s3.panixida.ru` accepts path-style
 requests for objects in the private `tactical-heroes-files` bucket. Sign URLs
 with this hostname. Keep the generated `rustfs-credentials` Secret for administration.
 
+Before the OIDC rollout, run `python scripts/kubernetes/configure-rustfs.py` with
+the private Contabo admin context and a temporary Keycloak service client.
+Remove the temporary client afterwards. The script creates `rustfs-keycloak` in
+the `rustfs` namespace. Restart RustFS after rotating its client secret.
+
+Assign `/rustfs-admins` for administration or `/rustfs-viewers` for read access.
+Verify Keycloak sign-in via the VPN. Keep the local key login for recovery.
+
 The [RustFS application](../kubernetes/apps-contabo/rustfs.yaml) enables versioning,
 expires noncurrent versions after one day and aborts incomplete multipart uploads
 after one day. OpenTofu state and backups stay in external storage.
