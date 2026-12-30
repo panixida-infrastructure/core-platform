@@ -200,6 +200,26 @@ the first PVC. Check that Longhorn reports three schedulable nodes.
 Volumes are provisioned when a pod uses the claim. Deleting a claim retains the
 volume for manual recovery or cleanup. A local volume stays on its original node.
 
+### Contabo SonarQube
+
+Argo CD deploys the single Community Build server in `quality` against the
+restored `sonar` database. The matching Community Branch Plugin is required.
+Keep the Timeweb server and GitHub Actions URL unchanged until CI has a private
+network path. Do not enable duplicate PR cleanup or analysis on the copy.
+
+Use a private Contabo admin context. Run
+`python scripts/kubernetes/configure-sonarqube.py` with a temporary Keycloak
+administrator client and remove that client afterwards. Grant
+`/sonar-administrators` only to approved operators. After the server reports
+`UP`, run the same command with `--server` using the restored SonarQube admin
+password. This replaces the old SAML issuer and signing certificate. Repeat
+after rotating the Keycloak signing key. Apply the DNS target for HTTP-01.
+Verify the private [SonarQube](https://sonar.contabo.panixida.ru) login and
+check that the public gateway has no SonarQube route.
+
+PostgreSQL 19 is outside the [documented database matrix](https://docs.sonarsource.com/sonarqube-community-build/server-installation/installing-the-database).
+Validate future upgrades on a disposable copy before pointing CI at this instance.
+
 ### Contabo RustFS
 
 Apply the `dns` target for both certificates. Route only the [console](https://rustfs.contabo.panixida.ru)

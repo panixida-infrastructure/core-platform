@@ -17,6 +17,7 @@ resources:
   - postgresql.yaml
   - prune-protection.yaml
   - rustfs.yaml
+  - sonarqube.yaml
   - telegram-alert-gateway.yaml
   - telegram-alert-gateway-kargo.yaml
   - traces.yaml

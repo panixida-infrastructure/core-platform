@@ -207,7 +207,7 @@ class ContaboApps(unittest.TestCase):
         private = self.resource("envoy-gateway", "Gateway", "core-platform")["spec"]
         for owner, section in (("keycloak", "identity-https"), (app, "vpn-https"),
                                ("kargo", "kargo-https"), ("rustfs", "rustfs-https"),
-                               ("openbao", "openbao-https")):
+                               ("openbao", "openbao-https"), ("sonarqube", "sonarqube-https")):
             route = self.resource(owner, "HTTPRoute", owner)["spec"]
             host, = route["hostnames"]
             self.assertIn(host, config["data"]["Corefile"].split())
