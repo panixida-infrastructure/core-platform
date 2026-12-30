@@ -1,0 +1,168 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sonarqube-data
+  namespace: quality
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  storageClassName: longhorn-standard
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sonarqube
+  namespace: quality
+spec:
+  selector:
+    app.kubernetes.io/name: sonarqube
+  ports:
+    - name: http
+      port: 9000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sonarqube
+  namespace: quality
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sonarqube
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sonarqube
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 0
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: branch-plugin
+          image: public.ecr.aws/docker/library/busybox:1.37
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          command: [sh, -ec]
+          args:
+            - |
+              base=https://github.com/mc1arke/sonarqube-community-branch-plugin/releases/download/26.10.0
+              wget -qO /tmp/branch.jar "$base/sonarqube-community-branch-plugin-26.10.0.jar"
+              wget -qO /tmp/webapp.zip "$base/sonarqube-webapp.zip"
+              echo "bba05997898782d765a981757f091dd0cd1ace8fd5c30955453a0d21f1b1b909  /tmp/branch.jar" | sha256sum -c -
+              echo "8878540a4b7dda2a2b7e275c48f93eddef856dd94208a6d9065f3ab5e5fa750d  /tmp/webapp.zip" | sha256sum -c -
+              cp /tmp/branch.jar /plugins/sonarqube-community-branch-plugin-26.10.0.jar
+              unzip -oq /tmp/webapp.zip -d /web
+          volumeMounts:
+            - name: plugins
+              mountPath: /plugins
+            - name: web
+              mountPath: /web
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 160Mi
+      containers:
+        - name: sonarqube
+          image: public.ecr.aws/docker/library/sonarqube:26.10.0.133078-community
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: SONAR_JDBC_URL
+              value: jdbc:postgresql://postgres-rw.postgresql.svc:5432/sonar?sslmode=verify-full&sslrootcert=/etc/postgres/ca.crt
+            - name: SONAR_JDBC_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: sonarqube-db
+                  key: username
+            - name: SONAR_JDBC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: sonarqube-db
+                  key: password
+            - name: SONAR_AUTH_JWTBASE64HS256SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: sonarqube-credentials
+                  key: jwt
+            - name: SONAR_WEB_JAVAOPTS
+              value: -Xms128m -Xmx384m -XX:TrimNativeHeapInterval=300000
+            - name: SONAR_CE_JAVAOPTS
+              value: -Xms128m -Xmx384m -XX:TrimNativeHeapInterval=300000
+            - name: SONAR_SEARCH_JAVAOPTS
+              value: -Xms512m -Xmx512m -XX:MaxDirectMemorySize=128m -XX:TrimNativeHeapInterval=300000
+            - name: SONAR_WEB_JAVAADDITIONALOPTS
+              value: -javaagent:/opt/sonarqube/extensions/plugins/sonarqube-community-branch-plugin-26.10.0.jar=web
+            - name: SONAR_CE_JAVAADDITIONALOPTS
+              value: -javaagent:/opt/sonarqube/extensions/plugins/sonarqube-community-branch-plugin-26.10.0.jar=ce
+            - name: SONAR_CORE_SERVERBASEURL
+              value: https://sonar.contabo.panixida.ru
+            - name: SONAR_UPDATECENTER_ACTIVATE
+              value: "false"
+            - name: SONAR_TELEMETRY_ENABLE
+              value: "false"
+          ports:
+            - name: http
+              containerPort: 9000
+          startupProbe:
+            httpGet:
+              path: /api/system/status
+              port: http
+            periodSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -ec
+                - curl -fsS --max-time 4 http://127.0.0.1:9000/api/system/status | grep -Eq '"status"[[:space:]]*:[[:space:]]*"UP"'
+            timeoutSeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 500m
+              memory: 3Gi
+            limits:
+              memory: 4Gi
+          volumeMounts:
+            - name: data
+              mountPath: /opt/sonarqube/data
+            - name: plugins
+              mountPath: /opt/sonarqube/extensions/plugins
+            - name: web
+              mountPath: /opt/sonarqube/web
+            - name: postgres
+              mountPath: /etc/postgres
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: sonarqube-data
+        - name: plugins
+          emptyDir: {}
+        - name: web
+          emptyDir: {}
+        - name: postgres
+          secret:
+            secretName: sonarqube-db
+            items:
+              - key: ca.crt
+                path: ca.crt
