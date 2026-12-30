@@ -89,6 +89,20 @@ spec:
           selector:
             matchLabels:
               kubernetes.io/metadata.name: identity
+    - name: kargo-https
+      hostname: kargo.contabo.panixida.ru
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: kargo-contabo-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: kargo
     - name: vpn-https
       hostname: vpn.contabo.panixida.ru
       protocol: HTTPS

@@ -126,12 +126,12 @@ forwarding or recursive DNS.
 
 For split DNS, apply the `dns` target and verify that
 `wg.contabo.panixida.ru` resolves publicly to node A. Set the client endpoint to
-`wg.contabo.panixida.ru:51821` **before** directing only `vpn.contabo.panixida.ru`
-and `identity.contabo.panixida.ru` to DNS server `10.78.0.1`. Keep all other
+`wg.contabo.panixida.ru:51821` **before** directing `vpn.contabo.panixida.ru`,
+`identity.contabo.panixida.ru` and `kargo.contabo.panixida.ru` to DNS server `10.78.0.1`. Keep all other
 lookups on the existing resolver. Existing and newly downloaded portal profiles
 use the original public endpoint until edited. Keep `AllowedIPs = 10.78.0.1/32`.
 
-Check both names with `dig @10.78.0.1` and `dig +tcp @10.78.0.1`, then open the
+Check all three names with `dig @10.78.0.1` and `dig +tcp @10.78.0.1`, then open the
 portal and sign in. From outside the VPN check both public nodes with the
 original SNI and Host. Neither `/app/` nor the realm discovery document should
 be reachable. Check both certificates remain Ready.
@@ -158,6 +158,20 @@ Temporarily map both web names to `127.0.0.1` locally and bypass browser proxies
 for them. Use the original HTTPS URLs and Keycloak sign-in to revoke the lost
 peer and issue a replacement. Remove both mappings and stop SSH after testing
 the new peer. Keep the WireGuard endpoint on public DNS throughout.
+
+### Contabo Kargo
+
+Keep the recovery SSH session open during sync. The DNS change restarts the
+single VPN portal pod. Apply the `dns` target for the public HTTP-01 challenge
+and wait for `Certificate/kargo-contabo` in `envoy-gateway-system`.
+
+Run `python scripts/kubernetes/configure-kargo.py` with the private Contabo admin
+context and a temporary Keycloak service client as for VPN setup. Remove that
+client afterwards. Assign `/kargo-viewers` for read access or `/kargo-admins` for
+administration. Verify [Kargo](https://kargo.contabo.panixida.ru) sign-in over
+the VPN and check that neither public gateway node serves the UI.
+
+Timeweb continues to promote releases. This installation creates no stages.
 
 ### Contabo storage
 

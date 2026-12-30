@@ -93,6 +93,7 @@ def plan(directory, plan_file, expected):
     changes = json.loads(tofu(directory, "show", "-json", plan_file)).get("resource_changes", [])
     preserved = {}
     gateways = set()
+    kargo = set()
     for r in changes:
         if r["mode"] != "managed":
             continue
@@ -104,13 +105,16 @@ def plan(directory, plan_file, expected):
             elif (r["type"] == "twc_dns_rr" and r["name"] == "contabo_identity"
                   and actions in (["create"], ["no-op"]) and r["change"]["after"]["name"] == "identity.contabo"):
                 gateways.add(r["index"])
+            elif (r["type"] == "twc_dns_rr" and r["name"] == "contabo_kargo"
+                  and actions in (["create"], ["no-op"]) and r["change"]["after"]["name"] == "kargo.contabo"):
+                kargo.add(r["index"])
             elif (r["type"] == "twc_dns_rr" and r["name"] in {"contabo_vpn", "contabo_wg"}
                   and actions in (["create"], ["no-op"])
                   and r["change"]["after"]["name"] == r["name"].removeprefix("contabo_") + ".contabo"):
                 continue
             else:
                 raise SystemExit("Only new Contabo DNS records may change during handoff.")
-    if expected and (preserved != expected or gateways != {"a", "b"}):
+    if expected and (preserved != expected or gateways != {"a", "b"} or kargo != gateways):
         raise SystemExit("Expected all existing record IDs and both Contabo gateway records.")
 
 

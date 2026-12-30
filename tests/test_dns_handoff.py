@@ -31,7 +31,11 @@ class DnsHandoff(unittest.TestCase):
             dns.plan(None, None, {"identity": "101"})
 
     def test_first_plan_preserves_existing_ids_and_creates_only_contabo_records(self):
-        pair = [record("contabo_identity", node, "create") for node in "ab"]
+        identity = [record("contabo_identity", node, "create") for node in "ab"]
+        kargo = [record("contabo_kargo", node, "create") for node in "ab"]
+        for item in kargo:
+            item["change"]["after"]["name"] = "kargo.contabo"
+        pair = identity + kargo
         existing = record("timeweb", "identity", "no-op", "101")
         self.check_plan([existing, *pair])
         vpn = record("contabo_vpn", None, "create")
@@ -46,7 +50,11 @@ class DnsHandoff(unittest.TestCase):
         vpn["change"]["actions"] = ["delete"]
         with self.assertRaises(SystemExit):
             self.check_plan([existing, *pair, vpn])
-        self.check_plan([existing, pair[0], record("contabo_identity", "b", "no-op")])
+        self.check_plan([existing, *kargo, identity[0], record("contabo_identity", "b", "no-op")])
+        with self.assertRaises(SystemExit):
+            self.check_plan([existing, *identity, kargo[0]])
+        with self.assertRaises(SystemExit):
+            self.check_plan([existing, *identity, kargo[0], record("contabo_kargo", "b", "create")])
         for bad in (pair, [existing], [record("timeweb", "identity", "no-op", "999"), *pair],
                     [existing, *pair, record("other", "extra", "create")]):
             with self.assertRaises(SystemExit):

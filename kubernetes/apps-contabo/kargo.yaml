@@ -1,0 +1,119 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kargo
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/apps-contabo/kargo
+    - repoURL: ghcr.io/akuity/kargo-charts
+      chart: kargo
+      targetRevision: 1.12.10
+      helm:
+        releaseName: kargo
+        valuesObject:
+          api:
+            host: kargo.contabo.panixida.ru
+            secretManagementEnabled: false
+            adminAccount:
+              enabled: false
+            oidc:
+              enabled: true
+              issuerURL: https://identity.contabo.panixida.ru/realms/panixida
+              clientID: kargo
+              usernameClaim: preferred_username
+              additionalScopes: []
+              admins:
+                claims:
+                  groups:
+                    - /kargo-admins
+              viewers:
+                claims:
+                  groups:
+                    - /kargo-viewers
+              dex:
+                enabled: false
+            volumes:
+              - name: issuer
+                configMap:
+                  name: kargo-issuer
+            volumeMounts:
+              - name: issuer
+                mountPath: /etc/hosts
+                subPath: hosts
+                readOnly: true
+            rollouts:
+              integrationEnabled: false
+            tls:
+              enabled: false
+              terminatedUpstream: true
+            service:
+              type: ClusterIP
+            resources:
+              requests:
+                cpu: 25m
+                memory: 64Mi
+              limits:
+                memory: 512Mi
+          controller:
+            argocd:
+              integrationEnabled: true
+              namespace: argocd
+              watchArgocdNamespaceOnly: true
+            gitClient:
+              name: Kargo
+              email: kargo@panixida.ru
+              pushIntegrationPolicy: RebaseOrMerge
+            rollouts:
+              integrationEnabled: false
+            resources:
+              requests:
+                cpu: 50m
+                memory: 128Mi
+              limits:
+                memory: 512Mi
+          externalWebhooksServer:
+            enabled: false
+          garbageCollector:
+            resources:
+              requests:
+                cpu: 25m
+                memory: 64Mi
+              limits:
+                memory: 256Mi
+          managementController:
+            resources:
+              requests:
+                cpu: 25m
+                memory: 64Mi
+              limits:
+                memory: 256Mi
+          webhooksServer:
+            resources:
+              requests:
+                cpu: 25m
+                memory: 64Mi
+              limits:
+                memory: 256Mi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kargo
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m

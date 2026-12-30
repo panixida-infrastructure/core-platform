@@ -1,6 +1,6 @@
 .:53 {
     hosts /dev/null {
-        10.78.0.1 identity.contabo.panixida.ru vpn.contabo.panixida.ru
+        10.78.0.1 identity.contabo.panixida.ru kargo.contabo.panixida.ru vpn.contabo.panixida.ru
         ttl 30
         reload 0
         no_reverse

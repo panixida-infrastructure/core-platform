@@ -43,6 +43,19 @@ resource "twc_dns_rr" "contabo_identity" {
   }
 }
 
+resource "twc_dns_rr" "contabo_kargo" {
+  for_each = toset(["a", "b"])
+
+  zone_id = data.twc_dns_zone.panixida_ru.id
+  name    = "kargo.contabo"
+  type    = "A"
+  value   = var.contabo_gateway_addresses[each.key]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 resource "twc_dns_rr" "contabo_vpn" {
   zone_id = data.twc_dns_zone.panixida_ru.id
   name    = "vpn.contabo"
@@ -75,6 +88,7 @@ output "dns_records" {
     { for key, name in local.timeweb_records : key => "${name}.panixida.ru" },
     {
       contabo_identity = "identity.contabo.panixida.ru"
+      contabo_kargo    = "kargo.contabo.panixida.ru"
       contabo_vpn      = "vpn.contabo.panixida.ru"
       contabo_wg       = "wg.contabo.panixida.ru"
     }
