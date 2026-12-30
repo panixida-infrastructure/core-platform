@@ -146,6 +146,22 @@ Forward `svc/victorialogs` on port 9428 in the same namespace. Use
 user `collector` with the password from `victorialogs-credentials`.
 Run `_time:5m | stats by (k8s.node.name) count()` to check recent logs per node.
 
+### Contabo traces
+
+The [traces application](../kubernetes/apps-contabo/traces.yaml) routes the
+`otel-collector` ClusterIP to a dedicated `otel-ingest` Deployment. It accepts
+traces from `observability` and namespaces labelled `observability.panixida.ru/otlp=enabled`.
+Use a trace-specific OTLP endpoint inside the cluster.
+
+- gRPC uses `http://otel-collector.observability.svc.cluster.local:4317`.
+- HTTP/protobuf uses `http://otel-collector.observability.svc.cluster.local:4318/v1/traces`.
+
+VictoriaTraces retains up to 14 days on 10 GiB of `longhorn-standard` with an
+80% disk usage limit. To verify a trace, forward `svc/victoriatraces` on port
+10428 in `observability` and query `https://127.0.0.1:10428/select/jaeger/api/traces/<trace-id>`
+with the CA from `victoriatraces-tls`, user `collector` and the password from
+`victoriatraces-credentials`.
+
 ## OpenTofu
 
 Choose the same `target` in `OpenTofu Plan` and `OpenTofu Apply`. The default

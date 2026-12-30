@@ -1,0 +1,108 @@
+mode: deployment
+nameOverride: otel-ingest
+fullnameOverride: otel-ingest
+replicaCount: 1
+image:
+  repository: otel/opentelemetry-collector-contrib
+  tag: "0.167.0"
+command:
+  name: otelcol-contrib
+serviceAccount:
+  name: otel-ingest
+  automountServiceAccountToken: false
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 256Mi
+ports:
+  otlp: {enabled: true}
+  otlp-http: {enabled: true}
+  jaeger-compact: {enabled: false}
+  jaeger-thrift: {enabled: false}
+  jaeger-grpc: {enabled: false}
+  zipkin: {enabled: false}
+service:
+  enabled: false
+extraVolumes:
+  - name: ca
+    secret:
+      secretName: victoriatraces-tls
+      items:
+        - key: ca.crt
+          path: ca.crt
+extraVolumeMounts:
+  - name: ca
+    mountPath: /etc/otel/tls
+    readOnly: true
+extraEnvs:
+  - name: VT_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: victoriatraces-credentials
+        key: password
+alternateConfig:
+  extensions:
+    health_check:
+      endpoint: 0.0.0.0:13133
+    basic_auth/victoria:
+      client_auth:
+        username: collector
+        password: ${env:VT_PASSWORD}
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+          max_recv_msg_size_mib: 4
+        http:
+          endpoint: 0.0.0.0:4318
+          max_request_body_size: 4194304
+  processors:
+    memory_limiter:
+      check_interval: 1s
+      limit_percentage: 80
+      spike_limit_percentage: 25
+    resource/core-platform:
+      attributes:
+        - key: platform.name
+          value: core-platform
+          action: upsert
+        - key: deployment.environment.name
+          from_attribute: deployment.environment
+          action: insert
+        - key: deployment.environment
+          action: delete
+  exporters:
+    otlp_http/victoriatraces:
+      traces_endpoint: https://victoriatraces.observability.svc.cluster.local:10428/insert/opentelemetry/v1/traces
+      compression: gzip
+      tls:
+        ca_file: /etc/otel/tls/ca.crt
+      auth:
+        authenticator: basic_auth/victoria
+      sending_queue:
+        sizer: bytes
+        queue_size: 16777216
+        num_consumers: 2
+        batch:
+          flush_timeout: 2s
+          min_size: 262144
+          max_size: 1048576
+  service:
+    extensions: [health_check, basic_auth/victoria]
+    pipelines:
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, resource/core-platform]
+        exporters: [otlp_http/victoriatraces]

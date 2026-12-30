@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-collector
+  namespace: observability
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: traces
+    app.kubernetes.io/name: otel-ingest
+  ports:
+    - name: otlp-grpc
+      port: 4317
+      appProtocol: grpc
+    - name: otlp-http
+      port: 4318
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: otel-ingest
+  namespace: observability
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: traces
+      app.kubernetes.io/name: otel-ingest
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              observability.panixida.ru/otlp: enabled
+      ports:
+        - port: 4317
+        - port: 4318
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: victoriatraces
+  namespace: observability
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: traces
+      app.kubernetes.io/name: vt-single
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: traces
+              app.kubernetes.io/name: otel-ingest
+      ports:
+        - port: 10428
