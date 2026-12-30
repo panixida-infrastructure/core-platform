@@ -38,9 +38,6 @@ metadata:
   namespace: identity
 spec:
   parentRefs:
-    - name: core-platform-public
-      namespace: envoy-gateway-system
-      sectionName: identity-https
     - name: core-platform
       namespace: envoy-gateway-system
       sectionName: identity-https

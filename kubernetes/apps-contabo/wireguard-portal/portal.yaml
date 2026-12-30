@@ -17,6 +17,9 @@ spec:
     spec:
       nodeSelector:
         kubernetes.io/hostname: panixida-k0s-a
+      hostAliases:
+        - ip: 10.106.84.59
+          hostnames: [identity.contabo.panixida.ru]
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:

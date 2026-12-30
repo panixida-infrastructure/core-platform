@@ -78,14 +78,12 @@ class ContaboApps(unittest.TestCase):
     def test_public_gateway(self):
         app = "envoy-gateway"
         gateway = self.resource(app, "Gateway", "core-platform-public")["spec"]
-        tls, = [item for item in gateway["listeners"] if item["name"] == "identity-https"]
-        self.assertEqual((tls["port"], tls["protocol"], tls["tls"]["mode"]), (443, "HTTPS", "Terminate"))
-        allowed = tls["allowedRoutes"]["namespaces"]
-        self.assertEqual(allowed["from"], "Selector")
-        self.assertEqual(allowed["selector"]["matchLabels"]["kubernetes.io/metadata.name"], "identity")
-        cert = self.resource("keycloak", "Certificate", "identity-contabo")["spec"]
-        self.assertEqual(tls["tls"]["certificateRefs"], [{"name": cert["secretName"]}])
-        self.assertEqual(cert["dnsNames"], [tls["hostname"]])
+        issuer = self.resource("keycloak", "Issuer", "letsencrypt-production")
+        solver, = issuer["spec"]["acme"]["solvers"]
+        self.assertEqual(solver["http01"]["gatewayHTTPRoute"]["parentRefs"], [{
+            "name": "core-platform-public", "namespace": "envoy-gateway-system",
+            "kind": "Gateway", "sectionName": "http",
+        }])
         ref = gateway["infrastructure"]["parametersRef"]
         proxy = self.resource(app, "EnvoyProxy", ref["name"])
         self.assertEqual(proxy["metadata"]["namespace"], "envoy-gateway-system")
@@ -134,19 +132,44 @@ class ContaboApps(unittest.TestCase):
         self.assertEqual(volume["configMap"]["name"], config["metadata"]["name"])
         self.assertEqual(dns["args"], ["-conf", mount["mountPath"] + "/Corefile"])
 
+        public = self.resource("envoy-gateway", "Gateway", "core-platform-public")["spec"]
+        private = self.resource("envoy-gateway", "Gateway", "core-platform")["spec"]
         for owner, section in (("keycloak", "identity-https"), (app, "vpn-https")):
             route = self.resource(owner, "HTTPRoute", owner)["spec"]
             host, = route["hostnames"]
             self.assertIn(host, config["data"]["Corefile"].split())
-            for parent in ("core-platform", "core-platform-public"):
-                self.assertIn({"name": parent, "namespace": ns, "sectionName": section}, route["parentRefs"])
-                gateway = self.resource("envoy-gateway", "Gateway", parent)["spec"]
-                tls, = [x for x in gateway["listeners"] if x["name"] == section]
-                self.assertEqual((tls["hostname"], tls["protocol"], tls["port"]), (host, "HTTPS", 443))
-                allowed = tls["allowedRoutes"]["namespaces"]
-                self.assertEqual(allowed["from"], "Selector")
-                cert, = [r for r in self.resources[owner] if r["kind"] == "Certificate" and host in r["spec"]["dnsNames"]]
-                self.assertEqual(tls["tls"]["certificateRefs"], [{"name": cert["spec"]["secretName"]}])
+            self.assertEqual(route["parentRefs"], [{"name": "core-platform", "namespace": ns, "sectionName": section}])
+            self.assertNotIn(host, [listener.get("hostname") for listener in public["listeners"]])
+            tls, = [x for x in private["listeners"] if x["name"] == section]
+            self.assertEqual((tls["hostname"], tls["protocol"], tls["port"]), (host, "HTTPS", 443))
+            self.assertEqual(tls["tls"]["mode"], "Terminate")
+            allowed = tls["allowedRoutes"]["namespaces"]
+            self.assertEqual(allowed["from"], "Selector")
+            namespace = self.resource(owner, "HTTPRoute", owner)["metadata"]["namespace"]
+            self.assertEqual(allowed["selector"]["matchLabels"]["kubernetes.io/metadata.name"], namespace)
+            cert, = [r for r in self.resources[owner] if r["kind"] == "Certificate" and host in r["spec"]["dnsNames"]]
+            self.assertEqual(tls["tls"]["certificateRefs"], [{"name": cert["spec"]["secretName"]}])
+            self.assertEqual(cert["spec"]["issuerRef"]["name"], "letsencrypt-production")
+
+            policy = self.resource(owner, "NetworkPolicy", owner)["spec"]
+            backend, = [b for rule in route["rules"] for b in rule.get("backendRefs", [])]
+            ingress, = [rule for rule in policy["ingress"] if {"port": backend["port"]} in rule["ports"]]
+            self.assertEqual(ingress["from"], [{
+                "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": ns}},
+                "podSelector": {"matchLabels": {"gateway.envoyproxy.io/owning-gateway-name": "core-platform"}},
+            }])
+
+    def test_private_issuer_resolution(self):
+        service = self.resource("envoy-gateway", "Service", "core-platform-https")
+        address = service["spec"]["clusterIP"]
+        host, = self.resource("keycloak", "HTTPRoute", "keycloak")["spec"]["hostnames"]
+        portal = self.resource("wireguard-portal", "Deployment", "wireguard-portal")
+        aliases = portal["spec"]["template"]["spec"]["hostAliases"]
+        self.assertIn({"ip": address, "hostnames": [host]}, aliases)
+        play, = read_yaml("ansible/prepare-node.yml")
+        entry, = [t["ansible.builtin.lineinfile"] for t in play["tasks"]
+                  if "ansible.builtin.lineinfile" in t and "private-oidc" in t.get("tags", [])]
+        self.assertEqual((entry["path"], entry["line"]), ("/etc/hosts", f"{address} {host}"))
 
     def test_keycloak_database(self):
         cluster = self.resource("postgresql", "Cluster", "postgres")["metadata"]

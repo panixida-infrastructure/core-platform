@@ -5,6 +5,7 @@
   any_errors_fatal: true
   tasks:
     - name: Check the target before preparing the node
+      tags: [private-oidc]
       ansible.builtin.assert:
         that:
           - (ansible_check_mode and inventory_hostname == 'localhost') or ansible_play_hosts_all | length == 3
@@ -16,6 +17,13 @@
           - ansible_facts.default_ipv4.interface is defined
           - ansible_facts.default_ipv6.interface | default(ansible_facts.default_ipv4.interface) == ansible_facts.default_ipv4.interface
           - ansible_check_mode or ansible_facts.swaptotal_mb == 0
+
+    - name: Resolve the k0s OIDC issuer through the private Gateway
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: '^\S+\s+identity\.contabo\.panixida\.ru\s*$'
+        line: 10.106.84.59 identity.contabo.panixida.ru
+      tags: [private-oidc]
 
     - name: Install node and storage prerequisites
       ansible.builtin.apt:
