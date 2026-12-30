@@ -43,18 +43,18 @@ spec:
             - name: KC_DB
               value: postgres
             - name: KC_DB_URL
-              value: jdbc:postgresql://keycloak-db-rw.identity.svc:5432/keycloak?sslmode=verify-full&sslrootcert=/etc/postgres/ca.crt
+              value: jdbc:postgresql://postgres-rw.postgresql.svc:5432/keycloak?sslmode=verify-full&sslrootcert=/etc/postgres/ca.crt
             - name: KC_DB_POOL_MAX_SIZE
               value: "12"
             - name: KC_DB_USERNAME
               valueFrom:
                 secretKeyRef:
-                  name: keycloak-db-app
+                  name: keycloak-db
                   key: username
             - name: KC_DB_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: keycloak-db-app
+                  name: keycloak-db
                   key: password
             - name: K0S_TEST_PASSWORD
               valueFrom:
@@ -101,7 +101,7 @@ spec:
             name: keycloak-realm
         - name: ca
           secret:
-            secretName: keycloak-db-ca
+            secretName: keycloak-db
             items:
               - key: ca.crt
                 path: ca.crt

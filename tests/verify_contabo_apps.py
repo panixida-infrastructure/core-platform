@@ -107,6 +107,34 @@ class ContaboApps(unittest.TestCase):
         self.assertCountEqual([(p["hostPort"], p["containerPort"], p["protocol"]) for p in container["ports"]],
                               [(80, 10080, "TCP"), (443, 10443, "TCP")])
 
+    def test_keycloak_database(self):
+        cluster = self.resource("postgresql", "Cluster", "postgres")["metadata"]
+        role = self.resource("keycloak", "DatabaseRole", "keycloak-user")
+        db = self.resource("keycloak", "Database", "keycloak")
+        self.assertFalse(any(r["kind"] == "Cluster" for r in self.resources["keycloak"]))
+        for resource in (role, db):
+            self.assertEqual(resource["metadata"]["namespace"], cluster["namespace"])
+            self.assertEqual(resource["spec"]["cluster"]["name"], cluster["name"])
+        self.assertEqual(db["spec"]["owner"], role["spec"]["name"])
+        self.assertEqual(role["spec"]["password"]["mode"], "generate")
+
+        job = self.resource("keycloak", "Job", "keycloak-db-sync")
+        self.assertEqual(job["metadata"]["namespace"], cluster["namespace"])
+        volume, = job["spec"]["template"]["spec"]["volumes"]
+        credentials, ca = [source["secret"] for source in volume["projected"]["sources"]]
+        self.assertEqual(credentials["name"], role["metadata"]["name"] + "-password")
+        self.assertEqual(ca["name"], cluster["name"] + "-ca")
+        self.assertEqual(ca["items"], [{"key": "ca.crt", "path": "ca.crt"}])
+
+        pod = self.resource("keycloak", "Deployment", "keycloak")["spec"]["template"]["spec"]
+        env = {e["name"]: e for e in pod["containers"][0]["env"]}
+        host = f"{cluster['name']}-rw.{cluster['namespace']}.svc"
+        self.assertEqual(env["KC_DB_URL"]["value"], f"jdbc:postgresql://{host}:5432/{db['spec']['name']}"
+                         "?sslmode=verify-full&sslrootcert=/etc/postgres/ca.crt")
+        for key in ("username", "password"):
+            self.assertEqual(env["KC_DB_" + key.upper()]["valueFrom"]["secretKeyRef"],
+                             {"name": "keycloak-db", "key": key})
+
     def test_cluster_login(self):
         args = read_yaml("kubernetes/k0s/contabo.yaml")["spec"]["k0s"]["config"]["spec"]["api"]["extraArgs"]
         route = self.resource("keycloak", "HTTPRoute", "keycloak")["spec"]

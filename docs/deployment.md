@@ -56,8 +56,10 @@ SSH before creating the root application. Revert a broken Chart in `main` before
 
 ### Contabo identity
 
-[Keycloak](../kubernetes/apps-contabo/keycloak.yaml) imports an isolated realm once,
-using a single PostgreSQL 18 instance on Longhorn. Existing realms are skipped on restart.
+[Keycloak](../kubernetes/apps-contabo/keycloak.yaml) imports an isolated realm on first start.
+The shared PostgreSQL 19 cluster hosts the [keycloak database](../kubernetes/apps-contabo/keycloak/database.yaml)
+owned by `keycloak_user`. CloudNativePG generates a new password. After password or CA changes,
+sync the Keycloak application in Argo CD and restart the deployment in `identity`.
 Keep the certificate-based admin context for recovery.
 
 1. On `main`, run `OpenTofu Plan` then `OpenTofu Apply` with `contabo-dns` and

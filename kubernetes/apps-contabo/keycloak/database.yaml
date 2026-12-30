@@ -1,30 +1,35 @@
 apiVersion: postgresql.cnpg.io/v1
-kind: Cluster
+kind: DatabaseRole
 metadata:
-  name: keycloak-db
-  namespace: identity
+  name: keycloak-user
+  namespace: postgresql
   annotations:
+    argocd.argoproj.io/sync-wave: "-3"
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
-  instances: 1
-  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
-  enableSuperuserAccess: false
-  bootstrap:
-    initdb:
-      database: keycloak
-      owner: keycloak
-  storage:
-    storageClass: longhorn-standard
-    size: 5Gi
-  resources:
-    requests:
-      cpu: 100m
-      memory: 256Mi
-    limits:
-      memory: 512Mi
-  postgresql:
-    parameters:
-      shared_buffers: 64MB
-      max_connections: "40"
-    pg_hba:
-      - hostnossl all all all reject
+  cluster:
+    name: postgres
+  name: keycloak_user
+  login: true
+  password:
+    mode: generate
+  databaseRoleReclaimPolicy: retain
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: keycloak
+  namespace: postgresql
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  cluster:
+    name: postgres
+  name: keycloak
+  owner: keycloak_user
+  permissions:
+    all:
+      - name: public
+        type: revoke
+  databaseReclaimPolicy: retain
