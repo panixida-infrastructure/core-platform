@@ -107,6 +107,47 @@ class ContaboApps(unittest.TestCase):
         self.assertCountEqual([(p["hostPort"], p["containerPort"], p["protocol"]) for p in container["ports"]],
                               [(80, 10080, "TCP"), (443, 10443, "TCP")])
 
+    def test_user_vpn_gateway(self):
+        ns = "envoy-gateway-system"
+        app = "wireguard-portal"
+        service = self.resource("envoy-gateway", "Service", "core-platform-https")
+        self.assertEqual(service["metadata"]["namespace"], ns)
+        self.assertEqual(service["spec"]["type"], "ClusterIP")
+        self.assertEqual(service["spec"]["selector"], {
+            "gateway.envoyproxy.io/owning-gateway-name": "core-platform",
+            "gateway.envoyproxy.io/owning-gateway-namespace": ns,
+        })
+        port, = service["spec"]["ports"]
+        self.assertEqual((port["port"], port["targetPort"]), (443, 10443))
+
+        pod = self.resource(app, "Deployment", app)["spec"]["template"]["spec"]
+        containers = {c["name"]: c for c in pod["containers"]}
+        relay = containers["private-gateway"]
+        self.assertEqual(relay["args"][1], f"TCP4:{service['metadata']['name']}.{ns}.svc:443")
+        self.assertTrue(relay["args"][0].startswith("TCP4-LISTEN:443,"))
+        self.assertEqual([p["hostPort"] for c in pod["containers"] for p in c.get("ports", [])
+                          if "hostPort" in p], [51821])
+        config, = [r for r in self.resources[app] if r["kind"] == "ConfigMap"]
+        dns = containers["private-dns"]
+        mount, = dns["volumeMounts"]
+        volume, = [v for v in pod["volumes"] if v["name"] == mount["name"]]
+        self.assertEqual(volume["configMap"]["name"], config["metadata"]["name"])
+        self.assertEqual(dns["args"], ["-conf", mount["mountPath"] + "/Corefile"])
+
+        for owner, section in (("keycloak", "identity-https"), (app, "vpn-https")):
+            route = self.resource(owner, "HTTPRoute", owner)["spec"]
+            host, = route["hostnames"]
+            self.assertIn(host, config["data"]["Corefile"].split())
+            for parent in ("core-platform", "core-platform-public"):
+                self.assertIn({"name": parent, "namespace": ns, "sectionName": section}, route["parentRefs"])
+                gateway = self.resource("envoy-gateway", "Gateway", parent)["spec"]
+                tls, = [x for x in gateway["listeners"] if x["name"] == section]
+                self.assertEqual((tls["hostname"], tls["protocol"], tls["port"]), (host, "HTTPS", 443))
+                allowed = tls["allowedRoutes"]["namespaces"]
+                self.assertEqual(allowed["from"], "Selector")
+                cert, = [r for r in self.resources[owner] if r["kind"] == "Certificate" and host in r["spec"]["dnsNames"]]
+                self.assertEqual(tls["tls"]["certificateRefs"], [{"name": cert["spec"]["secretName"]}])
+
     def test_keycloak_database(self):
         cluster = self.resource("postgresql", "Cluster", "postgres")["metadata"]
         role = self.resource("keycloak", "DatabaseRole", "keycloak-user")

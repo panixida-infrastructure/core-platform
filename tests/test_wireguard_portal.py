@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 import secrets
+import socket
+import struct
 import subprocess
 import time
 import unittest
@@ -54,6 +56,49 @@ class AccessTests(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("GITHUB_ACTIONS") or os.getenv("TEST_WG_DOCKER"), "requires Linux Docker")
 class PortalTests(unittest.TestCase):
+    def test_private_dns(self):
+        image = next(line.split()[1] for line in (APP / "portal.yaml").read_text().splitlines()
+                     if "image: coredns/" in line)
+        name = "vpn-dns-test-" + secrets.token_hex(6)
+        self.addCleanup(subprocess.run, ["docker", "rm", "-f", name], capture_output=True)
+        subprocess.run(["docker", "run", "-d", "--name", name, "--cap-drop", "ALL", "--read-only",
+                        "--user", "65532:65532", "--sysctl", "net.ipv4.ip_unprivileged_port_start=53",
+                        "-p", "127.0.0.1::53/udp", "-p", "127.0.0.1::53/tcp",
+                        "-v", f"{APP}/Corefile:/Corefile:ro", image, "-conf", "/Corefile"], check=True)
+
+        def query(host, tcp):
+            labels = b"".join(bytes([len(part)]) + part.encode() for part in host.split("."))
+            packet = struct.pack("!6H", 1, 256, 1, 0, 0, 0) + labels + b"\x00\x00\x01\x00\x01"
+            with socket.socket(type=socket.SOCK_STREAM if tcp else socket.SOCK_DGRAM) as sock:
+                sock.settimeout(2)
+                sock.connect(("127.0.0.1", ports[tcp]))
+                if tcp:
+                    sock.sendall(struct.pack("!H", len(packet)) + packet)
+                    with sock.makefile("rb") as stream:
+                        length, = struct.unpack("!H", stream.read(2))
+                        return stream.read(length)
+                sock.send(packet)
+                return sock.recv(512)
+
+        ports = [int(subprocess.check_output(["docker", "port", name, "53/" + protocol],
+                                             text=True).rsplit(":", 1)[1]) for protocol in ("udp", "tcp")]
+        for _ in range(15):
+            try:
+                query("vpn.contabo.panixida.ru", False)
+                break
+            except OSError:
+                time.sleep(0.2)
+        for tcp in (False, True):
+            for host in ("identity.contabo.panixida.ru", "vpn.contabo.panixida.ru"):
+                response = query(host, tcp)
+                self.assertEqual(response[3] & 15, 0)
+                self.assertEqual(response[6:8], b"\x00\x01")
+                self.assertEqual(response[-4:], socket.inet_aton("10.78.0.1"))
+            for host in ("wg.contabo.panixida.ru", "kubernetes.default.svc.cluster.local", "example.org"):
+                response = query(host, tcp)
+                self.assertEqual(response[6:8], b"\x00\x00")
+                self.assertFalse(response[3] & 128)
+
     def test_real_interface_and_revocation(self):
         image = next(line.split()[1] for line in (APP / "portal.yaml").read_text().splitlines()
                      if "image: wgportal/" in line)

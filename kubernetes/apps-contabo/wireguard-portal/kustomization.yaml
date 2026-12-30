@@ -10,5 +10,6 @@ configMapGenerator:
     namespace: wireguard-portal
     files:
       - config.yaml
+      - Corefile
       - start.sh
       - reconcile.py

@@ -37,6 +37,12 @@ class DnsHandoff(unittest.TestCase):
         vpn = record("contabo_vpn", None, "create")
         vpn["change"]["after"]["name"] = "vpn.contabo"
         self.check_plan([existing, *pair, vpn])
+        wg = record("contabo_wg", None, "create")
+        wg["change"]["after"]["name"] = "wg.contabo"
+        self.check_plan([existing, *pair, vpn, wg])
+        wg["change"]["after"]["name"] = "vpn.contabo"
+        with self.assertRaises(SystemExit):
+            self.check_plan([existing, *pair, vpn, wg])
         vpn["change"]["actions"] = ["delete"]
         with self.assertRaises(SystemExit):
             self.check_plan([existing, *pair, vpn])

@@ -11,9 +11,11 @@ table inet user_vpn {
     }
     chain input {
         type filter hook input priority -100; policy accept;
-        iifname "wg-users" ip saddr @clients ip daddr 10.78.0.1 tcp dport 6443 accept
+        iifname "wg-users" ip saddr @clients ip daddr 10.78.0.1 tcp dport { 53, 443, 6443 } accept
+        iifname "wg-users" ip saddr @clients ip daddr 10.78.0.1 udp dport 53 accept
         iifname "wg-users" drop
-        tcp dport 6443 drop
+        tcp dport { 53, 443, 6443 } drop
+        udp dport 53 drop
     }
     chain forward {
         type filter hook forward priority -100; policy accept;

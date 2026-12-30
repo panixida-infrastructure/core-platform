@@ -41,6 +41,9 @@ spec:
     - name: core-platform-public
       namespace: envoy-gateway-system
       sectionName: identity-https
+    - name: core-platform
+      namespace: envoy-gateway-system
+      sectionName: identity-https
   hostnames:
     - identity.contabo.panixida.ru
   rules:
