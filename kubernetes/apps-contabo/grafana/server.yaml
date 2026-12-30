@@ -1,0 +1,188 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: observability
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: grafana
+    spec:
+      hostAliases:
+        - ip: 10.106.84.59
+          hostnames: [identity.contabo.panixida.ru]
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 472
+        runAsGroup: 472
+        fsGroup: 472
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: grafana
+          image: grafana/grafana:13.4.1
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: GF_SERVER_ROOT_URL
+              value: https://grafana.contabo.panixida.ru
+            - name: GF_SECURITY_COOKIE_SECURE
+              value: "true"
+            - name: GF_SECURITY_SECRET_KEY
+              valueFrom:
+                secretKeyRef: {name: grafana-credentials, key: security}
+            - name: GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION
+              value: "true"
+            - name: GF_AUTH_LOGIN_COOKIE_NAME
+              value: grafana_contabo_session
+            - name: GF_AUTH_DISABLE_LOGIN_FORM
+              value: "true"
+            - name: GF_AUTH_BASIC_ENABLED
+              value: "false"
+            - name: GF_AUTH_ANONYMOUS_ENABLED
+              value: "false"
+            - name: GF_AUTH_GENERIC_OAUTH_ENABLED
+              value: "true"
+            - name: GF_AUTH_GENERIC_OAUTH_NAME
+              value: Keycloak
+            - name: GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP
+              value: "true"
+            - name: GF_AUTH_GENERIC_OAUTH_CLIENT_ID
+              value: grafana
+            - name: GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef: {name: grafana-credentials, key: oidc}
+            - name: GF_AUTH_GENERIC_OAUTH_SCOPES
+              value: openid email profile
+            - name: GF_AUTH_GENERIC_OAUTH_USE_PKCE
+              value: "true"
+            - name: GF_AUTH_GENERIC_OAUTH_VALIDATE_ID_TOKEN
+              value: "true"
+            - name: GF_AUTH_GENERIC_OAUTH_JWK_SET_URL
+              value: https://identity.contabo.panixida.ru/realms/panixida/protocol/openid-connect/certs
+            - name: GF_AUTH_GENERIC_OAUTH_AUTH_URL
+              value: https://identity.contabo.panixida.ru/realms/panixida/protocol/openid-connect/auth
+            - name: GF_AUTH_GENERIC_OAUTH_TOKEN_URL
+              value: https://identity.contabo.panixida.ru/realms/panixida/protocol/openid-connect/token
+            - name: GF_AUTH_GENERIC_OAUTH_API_URL
+              value: https://identity.contabo.panixida.ru/realms/panixida/protocol/openid-connect/userinfo
+            - name: GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH
+              value: "contains(groups[*], '/grafana-admins') && 'GrafanaAdmin' || contains(groups[*], '/grafana-viewers') && 'Viewer'"
+            - name: GF_AUTH_GENERIC_OAUTH_ALLOW_ASSIGN_GRAFANA_ADMIN
+              value: "true"
+            - name: GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT
+              value: "true"
+            - name: GF_DATABASE_TYPE
+              value: postgres
+            - name: GF_DATABASE_HOST
+              value: postgres-rw.postgresql.svc:5432
+            - name: GF_DATABASE_NAME
+              value: grafana
+            - name: GF_DATABASE_USER
+              valueFrom:
+                secretKeyRef: {name: grafana-db, key: username}
+            - name: GF_DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: grafana-db, key: password}
+            - name: GF_DATABASE_SSL_MODE
+              value: verify-full
+            - name: GF_DATABASE_CA_CERT_PATH
+              value: /etc/postgres/ca.crt
+            - name: GF_FEATURE_TOGGLES_alertingNavigationV2
+              value: "false"
+            - name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH
+              value: /var/lib/grafana/dashboards/core-platform-overview.json
+            - name: GF_PLUGINS_PREINSTALL_SYNC
+              value: victoriametrics-metrics-datasource@1.0.3,victoriametrics-logs-datasource@0.36.1
+            - name: GF_ANALYTICS_REPORTING_ENABLED
+              value: "false"
+            - name: METRICS_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: victoriametrics-credentials, key: password}
+            - name: METRICS_CA
+              valueFrom:
+                secretKeyRef: {name: victoriametrics-tls, key: ca.crt}
+            - name: LOGS_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: victorialogs-credentials, key: password}
+            - name: LOGS_CA
+              valueFrom:
+                secretKeyRef: {name: victorialogs-tls, key: ca.crt}
+            - name: TRACES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: victoriatraces-credentials, key: password}
+            - name: TRACES_CA
+              valueFrom:
+                secretKeyRef: {name: victoriatraces-tls, key: ca.crt}
+          ports:
+            - name: http
+              containerPort: 3000
+          startupProbe:
+            httpGet: {path: /api/health, port: http}
+            failureThreshold: 45
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /api/health, port: http}
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 768Mi
+          volumeMounts:
+            - name: postgres
+              mountPath: /etc/postgres
+              readOnly: true
+            - name: datasources
+              mountPath: /etc/grafana/provisioning/datasources
+              readOnly: true
+            - name: provider
+              mountPath: /etc/grafana/provisioning/dashboards
+              readOnly: true
+            - name: dashboards
+              mountPath: /var/lib/grafana/dashboards
+              readOnly: true
+      volumes:
+        - name: postgres
+          secret:
+            secretName: grafana-db
+            items:
+              - {key: ca.crt, path: ca.crt}
+        - name: datasources
+          configMap:
+            name: grafana-datasources
+        - name: provider
+          configMap:
+            name: grafana-dashboard-provider
+        - name: dashboards
+          configMap:
+            name: grafana-dashboards
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: observability
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: grafana
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http

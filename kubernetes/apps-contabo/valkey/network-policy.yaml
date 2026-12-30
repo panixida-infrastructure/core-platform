@@ -17,3 +17,9 @@ spec:
       ports:
         - port: 6379
         - port: 26379
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: valkey-exporter
+      ports:
+        - port: 6379

@@ -1,0 +1,50 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: grafana-contabo
+  namespace: envoy-gateway-system
+spec:
+  secretName: grafana-contabo-tls
+  issuerRef:
+    name: letsencrypt-production
+    kind: Issuer
+  dnsNames:
+    - grafana.contabo.panixida.ru
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: grafana
+  namespace: observability
+spec:
+  parentRefs:
+    - name: core-platform
+      namespace: envoy-gateway-system
+      sectionName: grafana-https
+  hostnames:
+    - grafana.contabo.panixida.ru
+  rules:
+    - backendRefs:
+        - name: grafana
+          port: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: grafana
+  namespace: observability
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              gateway.envoyproxy.io/owning-gateway-name: core-platform
+      ports:
+        - port: 3000

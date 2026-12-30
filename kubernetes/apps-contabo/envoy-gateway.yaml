@@ -13,6 +13,10 @@ spec:
       targetRevision: v1.10.1
       helm:
         valuesObject:
+          config:
+            envoyGateway:
+              extensionApis:
+                enableEnvoyPatchPolicy: true
           deployment:
             replicas: 2
             pod:

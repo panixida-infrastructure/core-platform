@@ -117,6 +117,20 @@ spec:
           selector:
             matchLabels:
               kubernetes.io/metadata.name: secrets
+    - name: grafana-https
+      hostname: grafana.contabo.panixida.ru
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: grafana-contabo-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
     - name: sonarqube-https
       hostname: sonar.contabo.panixida.ru
       protocol: HTTPS

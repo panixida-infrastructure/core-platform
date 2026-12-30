@@ -1,4 +1,4 @@
-{{- if .Values.grafana.enabled }}
+{{- if or .Values.grafana.enabled .Values.grafana.clusterProvisioning }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -19,20 +19,32 @@ data:
         uid: victoriametrics
         type: victoriametrics-metrics-datasource
         access: proxy
-        url: http://victoriametrics.observability.svc.cluster.local:8428
+        url: http{{ if .Values.grafana.clusterProvisioning }}s{{ end }}://victoriametrics.observability.svc.cluster.local:8428
         isDefault: true
         basicAuth: true
-        basicAuthUser: ${OBSERVABILITY_VM_REMOTE_WRITE_USERNAME}
+        basicAuthUser: {{ if .Values.grafana.clusterProvisioning }}collector{{ else }}${OBSERVABILITY_VM_REMOTE_WRITE_USERNAME}{{ end }}
+        {{- if .Values.grafana.clusterProvisioning }}
+        jsonData:
+          tlsAuthWithCACert: true
+        {{- end }}
         secureJsonData:
+          {{- if .Values.grafana.clusterProvisioning }}
+          basicAuthPassword: $METRICS_PASSWORD
+          tlsCACert: $METRICS_CA
+          {{- else }}
           basicAuthPassword: ${OBSERVABILITY_VM_REMOTE_WRITE_PASSWORD}
+          {{- end }}
       - name: VictoriaLogs
         uid: victorialogs
         type: victoriametrics-logs-datasource
         access: proxy
-        url: http://victorialogs.observability.svc.cluster.local:9428
+        url: http{{ if .Values.grafana.clusterProvisioning }}s{{ end }}://victorialogs.observability.svc.cluster.local:9428
         basicAuth: true
-        basicAuthUser: ${OBSERVABILITY_VM_REMOTE_WRITE_USERNAME}
+        basicAuthUser: {{ if .Values.grafana.clusterProvisioning }}collector{{ else }}${OBSERVABILITY_VM_REMOTE_WRITE_USERNAME}{{ end }}
         jsonData:
+          {{- if .Values.grafana.clusterProvisioning }}
+          tlsAuthWithCACert: true
+          {{- end }}
           logLevelRules:
             # Keep regexes compatible with both JavaScript (log rows) and RE2
             # (Logs volume). JavaScript does not support the inline (?i) flag.
@@ -77,13 +89,28 @@ data:
               matcherType: label
               matcherRegex: service.name
         secureJsonData:
+          {{- if .Values.grafana.clusterProvisioning }}
+          basicAuthPassword: $LOGS_PASSWORD
+          tlsCACert: $LOGS_CA
+          {{- else }}
           basicAuthPassword: ${OBSERVABILITY_VM_REMOTE_WRITE_PASSWORD}
+          {{- end }}
       - name: VictoriaTraces
         uid: victoriatraces
         type: jaeger
         access: proxy
-        url: http://victoriatraces.observability.svc.cluster.local:10428/select/jaeger
+        url: http{{ if .Values.grafana.clusterProvisioning }}s{{ end }}://victoriatraces.observability.svc.cluster.local:10428/select/jaeger
+        {{- if .Values.grafana.clusterProvisioning }}
+        basicAuth: true
+        basicAuthUser: collector
+        secureJsonData:
+          basicAuthPassword: $TRACES_PASSWORD
+          tlsCACert: $TRACES_CA
+        {{- end }}
         jsonData:
+          {{- if .Values.grafana.clusterProvisioning }}
+          tlsAuthWithCACert: true
+          {{- end }}
           tracesToLogsV2:
             datasourceUid: victorialogs
             spanStartTimeShift: -5m
@@ -136,6 +163,14 @@ metadata:
     {{- include "core-platform-workloads.labels" . | nindent 4 }}
     app.kubernetes.io/name: grafana
 data:
+{{- if .Values.grafana.clusterProvisioning }}
+  {{- include "core-platform.clusterDashboards" . | nindent 2 }}
+{{- else }}
+{{ include "core-platform.dashboards" . }}
+{{- end }}
+{{- end }}
+
+{{- define "core-platform.dashboards" }}
   browser-telemetry.json: |
     {{- .Files.Get "files/browser-telemetry.json" | nindent 4 }}
   {{- if .Values.observability.valkey.enabled }}
@@ -9682,6 +9717,8 @@ data:
       "version": 32,
       "weekStart": ""
     }
+{{- end }}
+{{- if .Values.grafana.enabled }}
 ---
 apiVersion: apps/v1
 kind: Deployment

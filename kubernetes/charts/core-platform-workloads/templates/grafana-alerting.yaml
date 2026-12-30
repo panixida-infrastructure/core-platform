@@ -1,0 +1,49 @@
+{{- if .Values.grafana.clusterProvisioning }}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyPatchPolicy
+metadata:
+  name: grafana-alerting-redirect
+  namespace: envoy-gateway-system
+spec:
+  type: JSONPatch
+  targetRef:
+    group: gateway.networking.k8s.io
+    kind: Gateway
+    name: core-platform
+  jsonPatches:
+    {{- range $i, $path := list
+      "/alerting/admin/alertmanager"
+      "/alerting/notifications/templates"
+      "/alerting/notifications/templates/"
+      "/alerting/routes"
+      "/alerting/routes/mute-timing"
+      "/alerting/notifications/receivers"
+      "/alerting/notifications/receivers/"
+      "/alerting/notifications"
+      "/alerting/silences"
+      "/alerting/silence/new"
+      "/alerting/groups"
+      "/alerting/groups/"
+    }}
+    - type: type.googleapis.com/envoy.config.route.v3.RouteConfiguration
+      name: envoy-gateway-system/core-platform/grafana-https
+      operation:
+        op: add
+        path: /virtual_hosts/0/routes/0
+        value:
+          name: grafana-alertmanager-{{ $i }}
+          match:
+            path: {{ $path }}
+            headers:
+              - name: :path
+                string_match:
+                  exact: {{ $path }}
+          direct_response:
+            status: 302
+          response_headers_to_add:
+            - header:
+                key: location
+                value: {{ $path }}?alertmanager=Alertmanager
+              append_action: OVERWRITE_IF_EXISTS_OR_ADD
+    {{- end }}
+{{- end }}

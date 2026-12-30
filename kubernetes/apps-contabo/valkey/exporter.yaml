@@ -1,0 +1,106 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: valkey-exporter
+  namespace: valkey
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: valkey-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: valkey-exporter
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - &exporter
+          name: valkey-0
+          image: oliver006/redis_exporter:v1.101.1
+          args:
+            - --redis.addr=rediss://valkey-0.valkey-headless.valkey.svc.cluster.local:6379
+            - --web.listen-address=:9121
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: valkey-credentials
+                  key: default
+            - name: REDIS_EXPORTER_TLS_CA_CERT_FILE
+              value: /etc/valkey/ca.crt
+            - name: REDIS_EXPORTER_CONFIG_COMMAND
+              value: "-"
+            - name: REDIS_EXPORTER_SET_CLIENT_NAME
+              value: "false"
+            - name: REDIS_EXPORTER_DISABLE_SCRAPE_ENDPOINT
+              value: "true"
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: trust
+              mountPath: /etc/valkey
+              readOnly: true
+        - <<: *exporter
+          name: valkey-1
+          args:
+            - --redis.addr=rediss://valkey-1.valkey-headless.valkey.svc.cluster.local:6379
+            - --web.listen-address=:9122
+      volumes:
+        - name: trust
+          secret:
+            secretName: valkey-tls
+            items:
+              - key: ca.crt
+                path: ca.crt
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey-exporter
+  namespace: valkey
+spec:
+  selector:
+    app.kubernetes.io/name: valkey-exporter
+  ports:
+    - name: valkey-0
+      port: 9121
+    - name: valkey-1
+      port: 9122
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: valkey-exporter
+  namespace: valkey
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: valkey-exporter
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: metrics
+              app.kubernetes.io/name: otel-collector
+      ports:
+        - port: 9121
+        - port: 9122
