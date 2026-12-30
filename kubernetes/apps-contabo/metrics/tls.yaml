@@ -1,0 +1,51 @@
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: victoriametrics-bootstrap
+  namespace: observability
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: victoriametrics-ca
+  namespace: observability
+spec:
+  isCA: true
+  commonName: victoriametrics-ca
+  secretName: victoriametrics-ca
+  duration: 87600h
+  issuerRef:
+    name: victoriametrics-bootstrap
+  privateKey:
+    rotationPolicy: Never
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: victoriametrics-ca
+  namespace: observability
+spec:
+  ca:
+    secretName: victoriametrics-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: victoriametrics-tls
+  namespace: observability
+spec:
+  secretName: victoriametrics-tls
+  issuerRef:
+    name: victoriametrics-ca
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+  ipAddresses:
+    - "127.0.0.1"
+  dnsNames:
+    - victoriametrics
+    - victoriametrics.observability.svc
+    - victoriametrics.observability.svc.cluster.local

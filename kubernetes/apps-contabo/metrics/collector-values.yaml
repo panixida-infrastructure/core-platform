@@ -1,0 +1,165 @@
+mode: deployment
+nameOverride: otel-collector
+fullnameOverride: otel-collector
+replicaCount: 1
+rollout:
+  strategy: Recreate
+image:
+  repository: otel/opentelemetry-collector-contrib
+  tag: "0.167.0"
+command:
+  name: otelcol-contrib
+serviceAccount:
+  name: otel-collector
+clusterRole:
+  create: true
+  rules:
+    - apiGroups: [""]
+      resources: ["nodes"]
+      verbs: ["get", "list", "watch"]
+    - apiGroups: [""]
+      resources: ["nodes/metrics"]
+      verbs: ["get"]
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 768Mi
+ports:
+  otlp: {enabled: false}
+  otlp-http: {enabled: false}
+  jaeger-compact: {enabled: false}
+  jaeger-thrift: {enabled: false}
+  jaeger-grpc: {enabled: false}
+  zipkin: {enabled: false}
+service:
+  enabled: false
+extraVolumes:
+  - name: victoria-ca
+    secret:
+      secretName: victoriametrics-tls
+      items:
+        - key: ca.crt
+          path: ca.crt
+extraVolumeMounts:
+  - name: victoria-ca
+    mountPath: /etc/vm
+    readOnly: true
+extraEnvs:
+  - name: VM_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: victoriametrics-credentials
+        key: password
+alternateConfig:
+  extensions:
+    health_check:
+      endpoint: 0.0.0.0:13133
+    basic_auth/victoria:
+      client_auth:
+        username: collector
+        password: ${env:VM_PASSWORD}
+  receivers:
+    prometheus/kubernetes:
+      config:
+        global:
+          scrape_interval: 30s
+          scrape_timeout: 10s
+        scrape_configs:
+          - &kubelet
+            job_name: kubernetes-nodes
+            scheme: https
+            authorization:
+              credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+            tls_config:
+              ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+            kubernetes_sd_configs:
+              - role: node
+            relabel_configs:
+              - source_labels: [__meta_kubernetes_node_name]
+                target_label: instance
+              - source_labels: [__meta_kubernetes_node_name]
+                target_label: kubernetes_io_hostname
+          - <<: *kubelet
+            job_name: kubernetes-cadvisor
+            metrics_path: /metrics/cadvisor
+          - job_name: linux-node-exporter
+            kubernetes_sd_configs:
+              - role: pod
+                namespaces:
+                  names: [observability]
+                selectors:
+                  - role: pod
+                    label: app.kubernetes.io/name=node-exporter
+            relabel_configs:
+              - source_labels: [__meta_kubernetes_pod_phase, __meta_kubernetes_pod_container_port_number]
+                action: keep
+                regex: Running;9100
+              - source_labels: [__meta_kubernetes_pod_node_name]
+                target_label: instance
+              - source_labels: [__meta_kubernetes_pod_node_name]
+                target_label: kubernetes_node
+              - source_labels: [__meta_kubernetes_pod_name]
+                target_label: kubernetes_pod_name
+              - source_labels: [__meta_kubernetes_namespace]
+                target_label: kubernetes_namespace
+          - job_name: kube-state-metrics
+            static_configs:
+              - targets: [kube-state-metrics.observability.svc.cluster.local:8080]
+          - job_name: kubernetes-pods
+            static_configs:
+              - targets: [127.0.0.1:8888]
+                labels:
+                  app_kubernetes_io_name: otel-collector
+                  kubernetes_namespace: observability
+  processors:
+    memory_limiter:
+      check_interval: 5s
+      limit_percentage: 80
+      spike_limit_percentage: 25
+    resource/core-platform:
+      attributes:
+        - key: platform.name
+          value: core-platform
+          action: upsert
+  exporters:
+    otlp_http/victoriametrics:
+      metrics_endpoint: https://victoriametrics.observability.svc.cluster.local:8428/opentelemetry/v1/metrics
+      compression: gzip
+      sending_queue:
+        num_consumers: 2
+        sizer: items
+        queue_size: 131072
+        batch:
+          flush_timeout: 5s
+          min_size: 8192
+          max_size: 8192
+      tls:
+        ca_file: /etc/vm/ca.crt
+      auth:
+        authenticator: basic_auth/victoria
+  service:
+    extensions: [health_check, basic_auth/victoria]
+    telemetry:
+      metrics:
+        readers:
+          - pull:
+              exporter:
+                prometheus:
+                  host: 127.0.0.1
+                  port: 8888
+    pipelines:
+      metrics:
+        receivers: [prometheus/kubernetes]
+        processors: [memory_limiter, resource/core-platform]
+        exporters: [otlp_http/victoriametrics]
