@@ -62,8 +62,8 @@ owned by `keycloak_user`. CloudNativePG generates a new password. After password
 sync the Keycloak application in Argo CD and restart the deployment in `identity`.
 Keep the certificate-based admin context for recovery.
 
-1. On `main`, run `OpenTofu Plan` then `OpenTofu Apply` with `contabo-dns` and
-   `apply-contabo-dns`. Check both A records against nodes a and b.
+1. On `main`, run `OpenTofu Plan` then `OpenTofu Apply` with `dns` and
+   `apply-dns`. Check both A records against nodes a and b.
 2. Wait for `Certificate/identity-contabo` in `envoy-gateway-system` to be ready.
    From each controller verify HTTPS and the issuer at
    `https://identity.contabo.panixida.ru/realms/panixida/.well-known/openid-configuration`.
@@ -198,8 +198,13 @@ Choose the same `target` in `OpenTofu Plan` and `OpenTofu Apply`. The default
 `production` target uses Timeweb and requires `apply-production` for changes.
 The [Contabo environment](../opentofu/envs/contabo) uses `target=contabo` on `main`
 and requires `apply-contabo` for the paid order. Only `production` supports `skip_refresh`.
-[`contabo-dns`](../opentofu/envs/contabo-dns) manages the test hostname in Timeweb
-using separate state and the first two addresses from `SSH_KNOWN_HOSTS`.
+
+[`dns`](../opentofu/envs/dns) manages the platform DNS records in Timeweb.
+Run it on `main` with `apply-dns`. The two Contabo addresses come from nodes a and b
+in `SSH_KNOWN_HOSTS`. The Timeweb gateway address is carried over from state.
+Set the optional `TIMEWEB_GATEWAY_IPV4` secret to change it.
+
+For the [first handoff](state.md#dns-handoff), plan and apply `dns` before `production`.
 
 With `target=production`, `OpenTofu Apply` reconciles these resources from `opentofu/envs/production`:
 
@@ -209,7 +214,6 @@ core-platform               Timeweb Managed Kubernetes cluster in MSK-1
 core-platform-infrastructure Infrastructure worker node group with public worker IPv4 for registry/API egress
 postgres                    Managed PostgreSQL cluster in MSK-1
 panixida-storage            S3 bucket for OpenTofu state and platform storage
-panixida.ru DNS records     Platform UI records pointing to Envoy Gateway
 ```
 
 The retired `infrastructure` VM, its floating IP, SSH key, Ansible bootstrap, and Docker Compose deployments are no longer part of the desired state.

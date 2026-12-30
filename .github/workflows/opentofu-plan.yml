@@ -11,13 +11,13 @@ on:
         options:
           - production
           - contabo
-          - contabo-dns
+          - dns
 
 permissions:
   contents: read
 
 concurrency:
-  group: opentofu-${{ inputs.target }}
+  group: opentofu-${{ inputs.target == 'dns' && 'production' || inputs.target }}
   cancel-in-progress: false
 
 env:
@@ -73,8 +73,9 @@ jobs:
       - name: Plan
         run: tofu plan -input=false -no-color
 
-  contabo:
-    if: (inputs.target == 'contabo' || inputs.target == 'contabo-dns') && github.ref == 'refs/heads/main'
+  infrastructure:
+    name: ${{ inputs.target }}
+    if: (inputs.target == 'contabo' || inputs.target == 'dns') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -119,11 +120,12 @@ jobs:
           source ./provider-env.sh
           bash ../../scripts/contabo-servers.sh plan
 
-      - name: Plan Contabo DNS
-        if: inputs.target == 'contabo-dns'
+      - name: Plan DNS
+        if: inputs.target == 'dns'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.TOFU_STATE_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.TOFU_STATE_SECRET_KEY }}
           TF_VAR_twc_token: ${{ secrets.TIMEWEB_TOKEN }}
+          TIMEWEB_GATEWAY_IPV4: ${{ secrets.TIMEWEB_GATEWAY_IPV4 }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
-        run: bash ../../scripts/contabo-dns.sh plan
+        run: python3 -B ../../scripts/dns.py plan

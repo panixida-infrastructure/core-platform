@@ -15,15 +15,26 @@ variable "twc_token" {
   nullable  = false
 }
 
-variable "gateway_addresses" {
+variable "kubernetes_gateway_public_ipv4" {
+  description = "Timeweb Envoy Gateway IPv4 address."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = can(cidrnetmask("${var.kubernetes_gateway_public_ipv4}/32"))
+    error_message = "Expected the Timeweb gateway IPv4 address."
+  }
+}
+
+variable "contabo_gateway_addresses" {
   type      = object({ a = string, b = string })
   sensitive = true
   nullable  = false
 
   validation {
     condition = (
-      var.gateway_addresses.a != var.gateway_addresses.b &&
-      alltrue([for ip in var.gateway_addresses : can(cidrnetmask("${ip}/32"))])
+      var.contabo_gateway_addresses.a != var.contabo_gateway_addresses.b &&
+      alltrue([for ip in var.contabo_gateway_addresses : can(cidrnetmask("${ip}/32"))])
     )
     error_message = "Expected two distinct gateway IPv4 addresses."
   }
@@ -31,21 +42,4 @@ variable "gateway_addresses" {
 
 provider "twc" {
   token = var.twc_token
-}
-
-data "twc_dns_zone" "panixida_ru" {
-  name = "panixida.ru"
-}
-
-resource "twc_dns_rr" "identity" {
-  for_each = toset(["a", "b"])
-
-  zone_id = data.twc_dns_zone.panixida_ru.id
-  name    = "identity.contabo"
-  type    = "A"
-  value   = var.gateway_addresses[each.key]
-
-  lifecycle {
-    prevent_destroy = true
-  }
 }

@@ -11,9 +11,9 @@ on:
         options:
           - production
           - contabo
-          - contabo-dns
+          - dns
       confirm:
-        description: Type apply-production, apply-contabo-dns or apply-contabo (monthly VPS orders)
+        description: Type apply-production, apply-dns or apply-contabo (monthly VPS orders)
         required: true
         type: string
       skip_refresh:
@@ -26,7 +26,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: opentofu-${{ inputs.target }}
+  group: opentofu-${{ inputs.target == 'dns' && 'production' || inputs.target }}
   cancel-in-progress: false
 
 env:
@@ -103,6 +103,9 @@ jobs:
           fi
           tofu plan "${plan_args[@]}"
 
+      - name: Verify DNS handoff before releasing records
+        run: python3 -B ../../scripts/dns.py check-release
+
       - name: Apply
         run: tofu apply -input=false -auto-approve production.tfplan
 
@@ -137,8 +140,9 @@ jobs:
           echo "::add-mask::${VALKEY_GATEWAY_PASSWORD}"
           python3 -B ../../../scripts/timeweb/sync-managed-valkey.py
 
-  contabo:
-    if: (inputs.target == 'contabo' || inputs.target == 'contabo-dns') && github.ref == 'refs/heads/main'
+  infrastructure:
+    name: ${{ inputs.target }}
+    if: (inputs.target == 'contabo' || inputs.target == 'dns') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: contabo
@@ -198,11 +202,12 @@ jobs:
           source ./provider-env.sh
           bash ../../scripts/contabo-servers.sh apply
 
-      - name: Apply Contabo DNS
-        if: inputs.target == 'contabo-dns'
+      - name: Apply DNS
+        if: inputs.target == 'dns'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.TOFU_STATE_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.TOFU_STATE_SECRET_KEY }}
           TF_VAR_twc_token: ${{ secrets.TIMEWEB_TOKEN }}
+          TIMEWEB_GATEWAY_IPV4: ${{ secrets.TIMEWEB_GATEWAY_IPV4 }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
-        run: bash ../../scripts/contabo-dns.sh apply
+        run: python3 -B ../../scripts/dns.py apply

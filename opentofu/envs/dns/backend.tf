@@ -1,7 +1,7 @@
 terraform {
   backend "s3" {
     bucket = "panixida-storage"
-    key    = "core-platform/contabo-dns.tfstate"
+    key    = "core-platform/dns.tfstate"
     region = "ru-1"
 
     endpoints = {
