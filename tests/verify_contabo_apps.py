@@ -134,7 +134,7 @@ class ContaboApps(unittest.TestCase):
 
         public = self.resource("envoy-gateway", "Gateway", "core-platform-public")["spec"]
         private = self.resource("envoy-gateway", "Gateway", "core-platform")["spec"]
-        for owner, section in (("keycloak", "identity-https"), (app, "vpn-https")):
+        for owner, section in (("keycloak", "identity-https"), (app, "vpn-https"), ("kargo", "kargo-https")):
             route = self.resource(owner, "HTTPRoute", owner)["spec"]
             host, = route["hostnames"]
             self.assertIn(host, config["data"]["Corefile"].split())
@@ -153,7 +153,17 @@ class ContaboApps(unittest.TestCase):
 
             policy = self.resource(owner, "NetworkPolicy", owner)["spec"]
             backend, = [b for rule in route["rules"] for b in rule.get("backendRefs", [])]
-            ingress, = [rule for rule in policy["ingress"] if {"port": backend["port"]} in rule["ports"]]
+            service = self.resource(owner, "Service", backend["name"])["spec"]
+            self.assertEqual(service.get("type", "ClusterIP"), "ClusterIP")
+            port, = [p for p in service["ports"] if p["port"] == backend["port"]]
+            target = port.get("targetPort", port["port"])
+            pod = self.resource(owner, "Deployment", backend["name"])["spec"]["template"]
+            for selector in (service["selector"], policy["podSelector"]["matchLabels"]):
+                self.assertTrue(selector.items() <= pod["metadata"]["labels"].items())
+            if isinstance(target, str):
+                target, = [p["containerPort"] for c in pod["spec"]["containers"] for p in c.get("ports", [])
+                           if p.get("name") == target]
+            ingress, = [rule for rule in policy["ingress"] if {"port": target} in rule["ports"]]
             self.assertEqual(ingress["from"], [{
                 "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": ns}},
                 "podSelector": {"matchLabels": {"gateway.envoyproxy.io/owning-gateway-name": "core-platform"}},
@@ -166,10 +176,27 @@ class ContaboApps(unittest.TestCase):
         portal = self.resource("wireguard-portal", "Deployment", "wireguard-portal")
         aliases = portal["spec"]["template"]["spec"]["hostAliases"]
         self.assertIn({"ip": address, "hostnames": [host]}, aliases)
+        api = self.resource("kargo", "Deployment", "kargo-api")["spec"]["template"]["spec"]
+        mount, = [m for m in api["containers"][0]["volumeMounts"] if m["mountPath"] == "/etc/hosts"]
+        volume, = [v for v in api["volumes"] if v["name"] == mount["name"]]
+        hosts = self.resource("kargo", "ConfigMap", volume["configMap"]["name"])["data"][mount["subPath"]]
+        self.assertIn(f"{address} {host}", hosts.splitlines())
         play, = read_yaml("ansible/prepare-node.yml")
         entry, = [t["ansible.builtin.lineinfile"] for t in play["tasks"]
                   if "ansible.builtin.lineinfile" in t and "private-oidc" in t.get("tags", [])]
         self.assertEqual((entry["path"], entry["line"]), ("/etc/hosts", f"{address} {host}"))
+
+    def test_kargo_login(self):
+        api = self.resource("kargo", "ConfigMap", "kargo-api")["data"]
+        issuer = read_yaml("kubernetes/k0s/contabo.yaml")["spec"]["k0s"]["config"]["spec"]["api"]["extraArgs"]
+        self.assertEqual(api["OIDC_ISSUER_URL"], issuer["oidc-issuer-url"])
+        self.assertEqual(api["OIDC_CLIENT_ID"], "kargo")
+        self.assertEqual(api["OIDC_ENABLED"], "true")
+        self.assertNotEqual(api.get("ADMIN_ACCOUNT_ENABLED"), "true")
+        for role in ("admin", "viewer"):
+            account = self.resource("kargo", "ServiceAccount", "kargo-" + role)
+            claims = account["metadata"]["annotations"]["rbac.kargo.akuity.io/claims"]
+            self.assertEqual(json.loads(claims), {"groups": [f"/kargo-{role}s"]})
 
     def test_keycloak_database(self):
         cluster = self.resource("postgresql", "Cluster", "postgres")["metadata"]

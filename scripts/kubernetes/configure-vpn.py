@@ -1,41 +1,13 @@
 """Provision the VPN clients on the existing Contabo realm from a private admin context."""
 
-from getpass import getpass
-from http.client import HTTPConnection
 import json
-import subprocess
 from urllib.parse import urlencode
+
+from keycloak_admin import REALM, admin_session, kubectl, request
 
 
 NAMESPACE = "wireguard-portal"
-REALM = "/admin/realms/panixida"
 CALLBACK = "https://vpn.contabo.panixida.ru/api/v0/auth/login/keycloak/callback"
-
-
-def kubectl(*args, data=None):
-    result = subprocess.run(["kubectl", *args], input=data, text=True, capture_output=True)
-    if result.returncode:
-        raise SystemExit(f"kubectl {args[0]} failed. Check the private Contabo admin context.")
-    return result.stdout
-
-
-def request(port, path, token, method, body):
-    conn = HTTPConnection("127.0.0.1", port, timeout=10)
-    try:
-        headers = {"X-Forwarded-Proto": "https"}
-        if token:
-            headers["Authorization"] = "Bearer " + token
-            headers["Content-Type"] = "application/json"
-            body = json.dumps(body) if body is not None else None
-        else:
-            headers["Content-Type"] = "application/x-www-form-urlencoded"
-        conn.request(method, path, body, headers)
-        response = conn.getresponse()
-        if response.status not in (200, 201, 204):
-            raise SystemExit(f"Keycloak {method} failed (HTTP {response.status}).")
-        return json.loads(response.read() or b"null")
-    finally:
-        conn.close()
 
 
 def configure(api):
@@ -95,23 +67,9 @@ def verify_reader(port, values):
 
 
 def main():
-    kubectl("get", "node", "panixida-k0s-a")
-    kubectl("get", "namespace", NAMESPACE)
-    name = input("Temporary master service client ID: ").strip()
-    secret = getpass("Temporary service client secret: ")
-    with subprocess.Popen(
-        ["kubectl", "-n", "identity", "port-forward", "--address=127.0.0.1", "service/keycloak", ":8080"],
-        stdout=subprocess.PIPE, text=True,
-    ) as forward:
-        try:
-            port = int(forward.stdout.readline().split("127.0.0.1:")[1].split()[0])
-            form = urlencode({"grant_type": "client_credentials", "client_id": name, "client_secret": secret})
-            token = request(port, "/realms/master/protocol/openid-connect/token", None, "POST", form)["access_token"]
-            values = configure(lambda path, method="GET", body=None:
-                               request(port, REALM + "/" + path, token, method, body))
-            verify_reader(port, values)
-        finally:
-            forward.terminate()
+    with admin_session(NAMESPACE) as (port, api):
+        values = configure(api)
+        verify_reader(port, values)
 
     kubectl("apply", "--server-side", "--field-manager=vpn-setup", "-f", "-", data=json.dumps({
         "apiVersion": "v1", "kind": "Secret",
