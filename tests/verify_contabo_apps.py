@@ -204,6 +204,26 @@ class ContaboApps(unittest.TestCase):
         for path in ("/", "/rustfs/admin/v3/info", "/rustfs/console/", "/panixida-storage/key"):
             self.assertNotRegex(path, match["path"]["value"])
 
+    def test_rustfs_login(self):
+        pod = self.resource("rustfs", "StatefulSet", "rustfs")["spec"]["template"]["spec"]
+        settings = {e["name"]: e for e in pod["containers"][0]["env"]}
+        issuer = self.resource("kargo", "ConfigMap", "kargo-api")["data"]["OIDC_ISSUER_URL"]
+        self.assertEqual(settings["RUSTFS_OUTBOUND_ALLOW_ORIGINS"]["value"], issuer.split("/realms/")[0])
+        oidc = {k.removeprefix("RUSTFS_IDENTITY_OPENID_"): v for k, v in settings.items()}
+        self.assertEqual(oidc["CONFIG_URL"]["value"], issuer)
+        self.assertEqual(oidc["CLIENT_SECRET"]["valueFrom"]["secretKeyRef"],
+                         {"name": "rustfs-keycloak", "key": "client-secret"})
+        self.assertNotIn("ROLE_POLICY", oidc)
+        for key in ("CLAIM_NAME", "GROUPS_CLAIM", "ROLES_CLAIM"):
+            self.assertEqual(oidc[key]["value"], "rustfs_policies")
+        console = self.resource("rustfs", "HTTPRoute", "rustfs")["spec"]
+        origin = "https://" + console["hostnames"][0]
+        self.assertEqual(oidc["REDIRECT_URI"]["value"], origin + "/rustfs/admin/v3/oidc/callback/default")
+        self.assertEqual(oidc["REDIRECT_URI_DYNAMIC"]["value"], "off")
+        self.assertEqual(console["rules"][0]["sessionPersistence"]["type"], "Cookie")
+        public = self.resource("rustfs", "HTTPRoute", "s3")["spec"]
+        self.assertTrue(all("sessionPersistence" not in rule for rule in public["rules"]))
+
     def test_private_issuer_resolution(self):
         service = self.resource("envoy-gateway", "Service", "core-platform-https")
         address = service["spec"]["clusterIP"]
@@ -211,11 +231,12 @@ class ContaboApps(unittest.TestCase):
         portal = self.resource("wireguard-portal", "Deployment", "wireguard-portal")
         aliases = portal["spec"]["template"]["spec"]["hostAliases"]
         self.assertIn({"ip": address, "hostnames": [host]}, aliases)
-        api = self.resource("kargo", "Deployment", "kargo-api")["spec"]["template"]["spec"]
-        mount, = [m for m in api["containers"][0]["volumeMounts"] if m["mountPath"] == "/etc/hosts"]
-        volume, = [v for v in api["volumes"] if v["name"] == mount["name"]]
-        hosts = self.resource("kargo", "ConfigMap", volume["configMap"]["name"])["data"][mount["subPath"]]
-        self.assertIn(f"{address} {host}", hosts.splitlines())
+        for app, kind, name in (("kargo", "Deployment", "kargo-api"), ("rustfs", "StatefulSet", "rustfs")):
+            spec = self.resource(app, kind, name)["spec"]["template"]["spec"]
+            mount, = [m for m in spec["containers"][0]["volumeMounts"] if m["mountPath"] == "/etc/hosts"]
+            volume, = [v for v in spec["volumes"] if v["name"] == mount["name"]]
+            hosts = self.resource(app, "ConfigMap", volume["configMap"]["name"])["data"][mount["subPath"]]
+            self.assertIn(f"{address} {host}", hosts.splitlines())
         play, = read_yaml("ansible/prepare-node.yml")
         entry, = [t["ansible.builtin.lineinfile"] for t in play["tasks"]
                   if "ansible.builtin.lineinfile" in t and "private-oidc" in t.get("tags", [])]

@@ -60,6 +60,23 @@ spec:
   hostnames:
     - rustfs.contabo.panixida.ru
   rules:
-    - backendRefs:
+    - sessionPersistence:
+        type: Cookie
+        sessionName: rustfs-route
+        absoluteTimeout: 5m
+        cookieConfig:
+          lifetimeType: Permanent
+      backendRefs:
         - name: rustfs-svc
           port: 9001
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rustfs-issuer
+  namespace: rustfs
+data:
+  hosts: |
+    127.0.0.1 localhost
+    ::1 localhost ip6-localhost ip6-loopback
+    10.106.84.59 identity.contabo.panixida.ru
