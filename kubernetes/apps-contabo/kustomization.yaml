@@ -6,6 +6,7 @@ resources:
   - cloudnative-pg.yaml
   - envoy-gateway.yaml
   - knative-serving.yaml
+  - logs.yaml
   - longhorn.yaml
   - metrics.yaml
   - openbao.yaml

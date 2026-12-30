@@ -1,0 +1,101 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: logs
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/apps-contabo/logs
+      ref: platform
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/charts/victoria-credentials
+      helm:
+        releaseName: victorialogs
+    - repoURL: https://victoriametrics.github.io/helm-charts/
+      chart: victoria-logs-single
+      targetRevision: "0.13.16"
+      helm:
+        valuesObject:
+          serviceAccount:
+            create: true
+            automountToken: false
+          server:
+            fullnameOverride: victorialogs
+            image:
+              tag: v1.57.0
+            mode: statefulSet
+            retentionPeriod: 14d
+            retentionMaxDiskUsagePercent: 80
+            podSecurityContext:
+              runAsNonRoot: true
+              runAsUser: 65534
+              runAsGroup: 65534
+              fsGroup: 65534
+              seccompProfile:
+                type: RuntimeDefault
+            securityContext:
+              readOnlyRootFilesystem: true
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: ["ALL"]
+            persistentVolume:
+              storageClassName: longhorn-standard
+              size: 10Gi
+            http:
+              - name: https
+                value: ":9428"
+                primary: true
+                tls: true
+                tlsCertFile: /etc/vm/tls.crt
+                tlsKeyFile: /etc/vm/tls.key
+            extraArgs:
+              memory.allowedPercent: "40"
+              httpAuth.username: collector
+              httpAuth.password: file:///etc/vm/password
+            extraVolumes:
+              - name: credentials
+                projected:
+                  sources:
+                    - secret:
+                        name: victorialogs-tls
+                    - secret:
+                        name: victorialogs-credentials
+            extraVolumeMounts:
+              - name: credentials
+                mountPath: /etc/vm
+                readOnly: true
+            resources:
+              requests:
+                cpu: 50m
+                memory: 128Mi
+              limits:
+                memory: 512Mi
+    - repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+      chart: opentelemetry-collector
+      targetRevision: "0.184.3"
+      helm:
+        valueFiles:
+          - $platform/kubernetes/apps-contabo/logs/collector-values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m

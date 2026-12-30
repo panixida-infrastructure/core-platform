@@ -131,6 +131,21 @@ Use `https://127.0.0.1:8428/vmui/` with the CA from `victoriametrics-tls` and
 user `collector`. Expect three targets each for `kubernetes-nodes`,
 `kubernetes-cadvisor` and `linux-node-exporter`, plus one for `kube-state-metrics`.
 
+### Contabo logs
+
+The [logs application](../kubernetes/apps-contabo/logs.yaml) runs one OpenTelemetry
+Collector per node. Each agent reads container stdout and stderr from active
+`/var/log/pods/*/*/*.log` files, skips its own pods and keeps offsets and a
+64 MiB export queue under `/var/lib/core-platform/otel-logs` on that node.
+VictoriaLogs retains up to 14 days on a 10 GiB `longhorn-standard` volume
+with an 80% disk usage limit.
+
+Check `kubectl -n observability get ds/otel-logs-agent sts/victorialogs`.
+Forward `svc/victorialogs` on port 9428 in the same namespace. Use
+`https://127.0.0.1:9428/select/vmui/` with the CA from `victorialogs-tls` and
+user `collector` with the password from `victorialogs-credentials`.
+Run `_time:5m | stats by (k8s.node.name) count()` to check recent logs per node.
+
 ## OpenTofu
 
 Choose the same `target` in `OpenTofu Plan` and `OpenTofu Apply`. The default

@@ -1,0 +1,196 @@
+mode: daemonset
+nameOverride: otel-logs
+fullnameOverride: otel-logs
+image:
+  repository: otel/opentelemetry-collector-contrib
+  tag: "0.167.0"
+command:
+  name: otelcol-contrib
+serviceAccount:
+  name: otel-logs
+  automountServiceAccountToken: false
+tolerations:
+  - operator: Exists
+podSecurityContext:
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  runAsUser: 0
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+ports:
+  otlp: {enabled: false}
+  otlp-http: {enabled: false}
+  jaeger-compact: {enabled: false}
+  jaeger-thrift: {enabled: false}
+  jaeger-grpc: {enabled: false}
+  zipkin: {enabled: false}
+service:
+  enabled: false
+extraVolumes:
+  - name: pod-logs
+    hostPath:
+      path: /var/log/pods
+      type: Directory
+  - name: storage
+    hostPath:
+      path: /var/lib/core-platform/otel-logs
+      type: DirectoryOrCreate
+  - name: ca
+    secret:
+      secretName: victorialogs-tls
+      items:
+        - key: ca.crt
+          path: ca.crt
+extraVolumeMounts:
+  - name: pod-logs
+    mountPath: /var/log/pods
+    readOnly: true
+  - name: storage
+    mountPath: /var/lib/otelcol/storage
+  - name: ca
+    mountPath: /etc/otel/tls
+    readOnly: true
+extraEnvs:
+  - name: VL_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: victorialogs-credentials
+        key: password
+alternateConfig:
+  extensions:
+    health_check:
+      endpoint: 0.0.0.0:13133
+    basic_auth/victoria:
+      client_auth:
+        username: collector
+        password: ${env:VL_PASSWORD}
+    file_storage:
+      directory: /var/lib/otelcol/storage
+      create_directory: true
+  receivers:
+    file_log/kubernetes:
+      include: ["/var/log/pods/*/*/*.log"]
+      exclude: ["/var/log/pods/observability_otel-logs-agent-*/*/*.log"]
+      start_at: beginning
+      include_file_name: false
+      include_file_path: true
+      storage: file_storage
+      retry_on_failure:
+        enabled: true
+        max_elapsed_time: 0s
+      operators:
+        - type: container
+        - type: regex_parser
+          if: 'body matches "(?i)(^|[,{[:space:]])\"?level\"?[:=][[:space:]]*\"?[a-z]+"'
+          regex: '(?i)(^|[,{[:space:]])"?level"?[:=][[:space:]]*"?(?P<level>[a-z]+)'
+          parse_to: attributes
+          severity:
+            parse_from: attributes.level
+            overwrite_text: true
+            mapping:
+              warn: warning
+              fatal: [critical, crit, panic, dpanic]
+        - id: klog-severity-parser
+          type: regex_parser
+          if: 'body matches "^[IWEF][0-9]{4}[[:space:]]"'
+          regex: '^(?P<klog_level>[IWEF])[0-9]{4}[[:space:]]'
+          parse_to: attributes
+          severity:
+            parse_from: attributes.klog_level
+            preset: none
+            overwrite_text: true
+            mapping:
+              info: I
+              warn: W
+              error: E
+              fatal: F
+        - id: timestamp-severity-parser
+          type: regex_parser
+          if: 'body matches "(?i)^([0-9]{4}[-.][0-9]{2}[-.][0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?|[0-9]+[.][0-9]+(e[+-][0-9]+)?)[[:space:]]+[[]?(trace|debug|info|warn|warning|error|fatal|critical|panic|dpanic)[]]?[[:space:]]"'
+          regex: '(?i)^([0-9]{4}[-.][0-9]{2}[-.][0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?|[0-9]+[.][0-9]+(e[+-][0-9]+)?)[[:space:]]+[[]?(?P<parsed_level>trace|debug|info|warn|warning|error|fatal|critical|panic|dpanic)[]]?[[:space:]]'
+          parse_to: attributes
+          severity:
+            parse_from: attributes.parsed_level
+            overwrite_text: true
+            mapping:
+              warn: warning
+              fatal: [critical, panic, dpanic]
+        - id: envoy-access-severity-parser
+          type: regex_parser
+          if: 'resource["k8s.container.name"] == "envoy" and body matches "^[{].*\"response_code\":[[:space:]]*[1-5][0-9]{2}[[:space:]]*[,}]" and not (body matches "\"level\"[[:space:]]*:")'
+          regex: '^[{].*"response_code":[[:space:]]*(?P<response_code>[1-5][0-9]{2})[[:space:]]*[,}]'
+          parse_to: attributes
+          severity:
+            parse_from: attributes.response_code
+            preset: none
+            overwrite_text: true
+            mapping:
+              info: [{min: 100, max: 399}]
+              warn: 4xx
+              error: 5xx
+        - id: envoy-no-route-severity-parser
+          type: regex_parser
+          if: 'resource["k8s.container.name"] == "envoy" and body matches "^[{].*\"response_code\":[[:space:]]*0[[:space:]]*[,}]" and body matches "\"response_code_details\":[[:space:]]*\"filter_chain_not_found\"" and not (body matches "\"level\"[[:space:]]*:")'
+          regex: '"response_code_details":[[:space:]]*"(?P<response_failure>filter_chain_not_found)"'
+          parse_to: attributes
+          severity:
+            parse_from: attributes.response_failure
+            preset: none
+            overwrite_text: true
+            mapping:
+              warn: filter_chain_not_found
+  processors:
+    memory_limiter:
+      check_interval: 5s
+      limit_percentage: 80
+      spike_limit_percentage: 25
+    resource/node:
+      attributes:
+        - key: k8s.node.name
+          value: ${env:OTEL_K8S_NODE_NAME}
+          action: upsert
+    transform/kubernetes:
+      error_mode: ignore
+      log_statements:
+        - 'set(log.attributes["log.record.uid"], UUID()) where log.attributes["log.record.uid"] == nil or log.attributes["log.record.uid"] == ""'
+        - 'replace_pattern(log.body, "bot[0-9]{8,}:[A-Za-z0-9_-]{20,}", "bot[REDACTED]") where IsString(log.body)'
+        - 'set(resource.attributes["service.name"], resource.attributes["k8s.container.name"]) where resource.attributes["k8s.container.name"] != nil'
+        - 'set(resource.attributes["deployment.environment.name"], resource.attributes["k8s.namespace.name"]) where resource.attributes["k8s.namespace.name"] != nil'
+        - 'set(resource.attributes["platform.name"], "core-platform")'
+  exporters:
+    otlp_http/victorialogs:
+      logs_endpoint: https://victorialogs.observability.svc.cluster.local:9428/insert/opentelemetry/v1/logs
+      compression: gzip
+      headers:
+        VL-Stream-Fields: service.name,deployment.environment.name,platform.name
+      tls:
+        ca_file: /etc/otel/tls/ca.crt
+      auth:
+        authenticator: basic_auth/victoria
+      retry_on_failure:
+        max_elapsed_time: 0s
+      sending_queue:
+        storage: file_storage
+        sizer: bytes
+        queue_size: 67108864
+        num_consumers: 2
+        batch:
+          flush_timeout: 2s
+          min_size: 262144
+          max_size: 1048576
+  service:
+    extensions: [health_check, basic_auth/victoria, file_storage]
+    pipelines:
+      logs:
+        receivers: [file_log/kubernetes]
+        processors: [memory_limiter, resource/node, transform/kubernetes]
+        exporters: [otlp_http/victorialogs]
