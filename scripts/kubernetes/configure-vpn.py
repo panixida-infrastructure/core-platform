@@ -74,6 +74,8 @@ def configure(api):
         }],
     })
     reader = client("wireguard-reader", {"standardFlowEnabled": False, "serviceAccountsEnabled": True})
+    scope, = [scope for scope in api("client-scopes") if scope["name"] == "kc-admin-api"]
+    api(f"{reader}/default-client-scopes/{scope['id']}", "PUT")
     manager, = api("clients?clientId=realm-management")
     role = api(f"clients/{manager['id']}/roles/view-users")
     account = api(reader + "/service-account-user")
@@ -82,6 +84,14 @@ def configure(api):
 
     return {"group-id": group["id"], "portal": api(portal + "/client-secret")["value"],
             "reader": api(reader + "/client-secret")["value"]}
+
+
+def verify_reader(port, values):
+    form = urlencode({"grant_type": "client_credentials", "client_id": "wireguard-reader",
+                      "client_secret": values["reader"]})
+    token = request(port, "/realms/panixida/protocol/openid-connect/token", None, "POST", form)
+    path = f"{REALM}/groups/{values['group-id']}/members?max=1&briefRepresentation=false"
+    request(port, path, token["access_token"], "GET", None)
 
 
 def main():
@@ -99,6 +109,7 @@ def main():
             token = request(port, "/realms/master/protocol/openid-connect/token", None, "POST", form)["access_token"]
             values = configure(lambda path, method="GET", body=None:
                                request(port, REALM + "/" + path, token, method, body))
+            verify_reader(port, values)
         finally:
             forward.terminate()
 

@@ -99,7 +99,8 @@ If A fails the user VPN is unavailable. Keep the private admin context for recov
    the two clients in the existing realm and stores their credentials in Kubernetes.
    If there is no admin yet, use [Keycloak admin recovery](https://www.keycloak.org/server/bootstrap-admin-recovery)
    during a maintenance window with Keycloak stopped. Remove the temporary client
-   afterwards. The portal reader requires only `realm-management/view-users`.
+   afterwards. The reader uses the `kc-admin-api` client scope
+   and the `realm-management/view-users` role. Setup verifies access to the group.
 3. Grant direct membership in `/vpn-users`. Reserve additional `/vpn-admins`
    membership for trusted portal administrators. Sign in at
    [VPN](https://vpn.contabo.panixida.ru) and create one peer per device.
