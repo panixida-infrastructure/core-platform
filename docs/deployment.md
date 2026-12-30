@@ -119,6 +119,8 @@ voters before admitting clients.
 The [metrics application](../kubernetes/apps-contabo/metrics.yaml) collects kubelet,
 cAdvisor, node-exporter, kube-state-metrics and Collector metrics every 30 seconds.
 VictoriaMetrics retains 30 days on a 20 GiB `longhorn-standard` volume.
+Node Exporter uses the host network to read interface counters. It listens on
+the node's WireGuard address and requires the Collector's client certificate.
 The first sync creates `observability/victoriametrics-credentials`. Subsequent
 syncs preserve it. cert-manager issues the internal TLS certificate.
 

@@ -74,21 +74,6 @@ spec:
               limits:
                 memory: 1Gi
     - repoURL: https://prometheus-community.github.io/helm-charts
-      chart: prometheus-node-exporter
-      targetRevision: "6.0.0"
-      helm:
-        valuesObject:
-          nameOverride: node-exporter
-          fullnameOverride: node-exporter
-          hostNetwork: false
-          hostPID: false
-          resources:
-            requests:
-              cpu: 25m
-              memory: 32Mi
-            limits:
-              memory: 128Mi
-    - repoURL: https://prometheus-community.github.io/helm-charts
       chart: kube-state-metrics
       targetRevision: "9.1.1"
       helm:

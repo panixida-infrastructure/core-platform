@@ -1,7 +1,7 @@
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
-  name: victoriametrics-bootstrap
+  name: metrics-bootstrap
   namespace: observability
 spec:
   selfSigned: {}
@@ -9,26 +9,26 @@ spec:
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: victoriametrics-ca
+  name: metrics-ca
   namespace: observability
 spec:
   isCA: true
-  commonName: victoriametrics-ca
-  secretName: victoriametrics-ca
+  commonName: metrics-ca
+  secretName: metrics-ca
   duration: 87600h
   issuerRef:
-    name: victoriametrics-bootstrap
+    name: metrics-bootstrap
   privateKey:
     rotationPolicy: Never
 ---
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
-  name: victoriametrics-ca
+  name: metrics-ca
   namespace: observability
 spec:
   ca:
-    secretName: victoriametrics-ca
+    secretName: metrics-ca
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -38,7 +38,7 @@ metadata:
 spec:
   secretName: victoriametrics-tls
   issuerRef:
-    name: victoriametrics-ca
+    name: metrics-ca
   usages:
     - digital signature
     - key encipherment
@@ -49,3 +49,34 @@ spec:
     - victoriametrics
     - victoriametrics.observability.svc
     - victoriametrics.observability.svc.cluster.local
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: node-exporter-tls
+  namespace: observability
+spec:
+  secretName: node-exporter-tls
+  issuerRef:
+    name: metrics-ca
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+  dnsNames:
+    - node-exporter.observability.svc
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: otel-collector-tls
+  namespace: observability
+spec:
+  secretName: otel-collector-tls
+  issuerRef:
+    name: metrics-ca
+  usages:
+    - digital signature
+    - client auth
+  dnsNames:
+    - otel-collector.observability.svc

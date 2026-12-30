@@ -45,15 +45,12 @@ ports:
 service:
   enabled: false
 extraVolumes:
-  - name: victoria-ca
+  - name: tls
     secret:
-      secretName: victoriametrics-tls
-      items:
-        - key: ca.crt
-          path: ca.crt
+      secretName: otel-collector-tls
 extraVolumeMounts:
-  - name: victoria-ca
-    mountPath: /etc/vm
+  - name: tls
+    mountPath: /etc/otel/tls
     readOnly: true
 extraEnvs:
   - name: VM_PASSWORD
@@ -94,25 +91,22 @@ alternateConfig:
             job_name: kubernetes-cadvisor
             metrics_path: /metrics/cadvisor
           - job_name: linux-node-exporter
+            scheme: https
+            tls_config:
+              server_name: node-exporter.observability.svc
+              ca_file: /etc/otel/tls/ca.crt
+              cert_file: /etc/otel/tls/tls.crt
+              key_file: /etc/otel/tls/tls.key
             kubernetes_sd_configs:
-              - role: pod
-                namespaces:
-                  names: [observability]
-                selectors:
-                  - role: pod
-                    label: app.kubernetes.io/name=node-exporter
+              - role: node
             relabel_configs:
-              - source_labels: [__meta_kubernetes_pod_phase, __meta_kubernetes_pod_container_port_number]
-                action: keep
-                regex: Running;9100
-              - source_labels: [__meta_kubernetes_pod_node_name]
+              - source_labels: [__meta_kubernetes_node_address_InternalIP]
+                target_label: __address__
+                replacement: "$$1:9100"
+              - source_labels: [__meta_kubernetes_node_name]
                 target_label: instance
-              - source_labels: [__meta_kubernetes_pod_node_name]
+              - source_labels: [__meta_kubernetes_node_name]
                 target_label: kubernetes_node
-              - source_labels: [__meta_kubernetes_pod_name]
-                target_label: kubernetes_pod_name
-              - source_labels: [__meta_kubernetes_namespace]
-                target_label: kubernetes_namespace
           - job_name: kube-state-metrics
             static_configs:
               - targets: [kube-state-metrics.observability.svc.cluster.local:8080]
@@ -145,7 +139,7 @@ alternateConfig:
           min_size: 8192
           max_size: 8192
       tls:
-        ca_file: /etc/vm/ca.crt
+        ca_file: /etc/otel/tls/ca.crt
       auth:
         authenticator: basic_auth/victoria
   service:
