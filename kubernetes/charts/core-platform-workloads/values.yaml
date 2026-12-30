@@ -44,7 +44,7 @@ openbao:
     secretName: openbao-static-seal
     key: OPENBAO_STATIC_SEAL_KEY
     currentKeyId: static-20260613-1
-  replicas: 1
+  replicas: 0
   resources:
     requests:
       cpu: 50m
