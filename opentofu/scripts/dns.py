@@ -96,6 +96,7 @@ def plan(directory, plan_file, expected):
         "contabo_identity": "identity.contabo",
         "contabo_kargo": "kargo.contabo",
         "contabo_rustfs": "rustfs.contabo",
+        "contabo_openbao": "secrets.contabo",
         "contabo_s3": "s3",
     }
     gateways = {name: set() for name in names}

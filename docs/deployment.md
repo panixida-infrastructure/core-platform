@@ -120,6 +120,9 @@ If A fails the user VPN is unavailable. Keep the private admin context for recov
    `kubernetes.default.svc`, the cluster CA and the OIDC user above. Check
    `kubectl auth whoami`. The TCP relay preserves API authentication and RBAC.
 
+Argo CD prunes old generated portal ConfigMaps after a healthy rollout.
+Other portal resources stay protected from automatic pruning.
+
 Authorized peers can reach DNS (UDP/TCP 53), private HTTPS (TCP 443) and the
 Kubernetes API (TCP 6443) on `10.78.0.1`. The tunnel provides no general
 forwarding or recursive DNS.
@@ -240,8 +243,29 @@ The `valkey` service routes to both instances and is unsafe for writes.
 
 ### Contabo OpenBao
 
-The [OpenBao application](../kubernetes/apps-contabo/openbao.yaml) holds the
-StatefulSet at zero replicas during the offline migration. Kubernetes retains
+The [OpenBao application](../kubernetes/apps-contabo/openbao.yaml) runs three
+Raft voters. The [UI](https://secrets.contabo.panixida.ru) and CLI use the
+private Gateway over the corporate VPN. Apply the DNS target for ACME and route
+this hostname through the corporate tunnel. Only members of `/openbao-admins`
+receive the `platform-admin` policy through Keycloak.
+
+For a restored installation, retire old Kubernetes auth roles before allowing
+TokenReview. With the Contabo admin context and a temporary Keycloak service
+client, run [configure-openbao.py](../scripts/kubernetes/configure-openbao.py).
+It publishes the public OpenBao CA to the Gateway backend and SecretStore,
+registers the OIDC client and configures the existing auth mounts. It grants
+TokenReview only after verifying the Kubernetes role list. Remove the
+temporary client. Repeat CA publication when rotating the CA.
+
+The [External Secrets operator](../kubernetes/apps-contabo/external-secrets.yaml)
+watches `observability`. Its `openbao` SecretStore uses short-lived tokens for
+`observability-external-secrets` and can read only `secret/core-platform/observability`.
+Check `kubectl -n observability describe secretstore openbao` and verify each
+ExternalSecret separately.
+
+#### Offline restore
+
+Hold the StatefulSet at zero replicas in Git during the copy. Kubernetes retains
 all three PVCs. Never run `bao operator init` on the target.
 
 1. Before cutover, verify access to the original static seal key and an

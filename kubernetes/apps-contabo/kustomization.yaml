@@ -5,6 +5,7 @@ resources:
   - cert-manager.yaml
   - cloudnative-pg.yaml
   - envoy-gateway.yaml
+  - external-secrets.yaml
   - kargo.yaml
   - keycloak.yaml
   - knative-serving.yaml
