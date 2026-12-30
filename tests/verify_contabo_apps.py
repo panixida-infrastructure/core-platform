@@ -365,6 +365,30 @@ class ContaboApps(unittest.TestCase):
         self.assertEqual(ingress["from"], [{"podSelector": spec["selector"]}])
         self.assertCountEqual([p["port"] for p in ingress["ports"]], [8200, 8201])
 
+    def test_alert_delivery(self):
+        configs = {key: value for obj in self.resources["alerting"] if obj["kind"] == "ConfigMap"
+                   for key, value in obj["data"].items()}
+        rules = yaml.safe_load(configs["rules.yml"])["groups"]
+        names = [rule["alert"] for group in rules for rule in group["rules"]]
+        self.assertEqual(len(set(names)), len(names))
+        self.assertIn("KubernetesContainerCrashLoopBackOff", names)
+        self.assertIn("TelegramAlertGatewayDown", names)
+        self.assertNotIn("timeweb", configs["rules.yml"].lower())
+        receiver, = yaml.safe_load(configs["alertmanager.yml"])["receivers"]
+        hook, = receiver["webhook_configs"]
+        self.assertEqual(hook["url"], "http://telegram-alert-gateway.observability.svc.cluster.local/api/v1/webhooks/alertmanager")
+        self.assertTrue(hook["send_resolved"])
+        for name in ("alertmanager", "vmalert"):
+            self.resource("alerting", "NetworkPolicy", name)
+            pod = self.resource("alerting", "Deployment", name)["spec"]["template"]["spec"]
+            self.assertFalse(pod["automountServiceAccountToken"])
+            auth, = [v for v in pod["volumes"] if v["name"] == "auth"]
+            if name == "alertmanager":
+                self.assertEqual(auth["secret"]["items"], [{"key": "Webhook__Token", "path": "webhook-token"}])
+                self.assertEqual(hook["http_config"]["authorization"]["credentials_file"], "/etc/gateway/webhook-token")
+            else:
+                self.assertIn("-datasource.tlsCAFile=/etc/vm/ca.crt", pod["containers"][0]["args"])
+
     def test_openbao_access(self):
         app = "external-secrets"
         store = self.resource(app, "SecretStore", "openbao")

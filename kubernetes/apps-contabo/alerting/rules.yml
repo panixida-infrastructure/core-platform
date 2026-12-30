@@ -1,0 +1,384 @@
+groups:
+  - name: application-telemetry-delivery
+    rules:
+      - alert: TelemetryCollectorDown
+        expr: max(up{app_kubernetes_io_name="otel-collector"}) == 0 or absent_over_time(up{app_kubernetes_io_name="otel-collector"}[5m])
+        for: 1m
+        labels:
+          severity: critical
+          alert_owner: observability
+          environment: production
+        annotations:
+          summary: Central telemetry collector is unavailable.
+          description: No collector target is healthy, or collector scrape samples have been absent for at least five minutes. Browser inactivity does not trigger this alert.
+      - alert: TelemetryReceiverRefusals
+        expr: sum by (receiver) (rate({__name__=~"otelcol_receiver_refused_(metric_points|log_records|spans)_total",app_kubernetes_io_name="otel-collector"}[1m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          alert_owner: observability
+          environment: production
+        annotations:
+          summary: Telemetry receiver persistently refuses data.
+          description: The receiver has refused telemetry continuously for five minutes. Inspect request limits and collector capacity.
+      - alert: TelemetryExporterFailures
+        expr: sum by (exporter) (rate({__name__=~"otelcol_exporter_send_failed_(metric_points|log_records|spans)_total",app_kubernetes_io_name="otel-collector"}[1m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          alert_owner: observability
+          environment: production
+        annotations:
+          summary: Telemetry export attempts keep failing.
+          description: Export attempts have failed continuously for five minutes. Retries may recover them; check the exporter queue and destination before concluding data was lost.
+      - alert: TelemetryExporterQueueHigh
+        expr: max by (exporter) (otelcol_exporter_queue_size{app_kubernetes_io_name="otel-collector"} / (otelcol_exporter_queue_capacity{app_kubernetes_io_name="otel-collector"} > 0)) > 0.8
+        for: 5m
+        labels:
+          severity: warning
+          alert_owner: observability
+          environment: production
+        annotations:
+          summary: Telemetry exporter queue is nearly full.
+          description: The exporter queue has exceeded 80 percent of capacity for five minutes.
+      - alert: BrowserComponentErrors
+        expr: (sum by (service_name, deployment_environment_name) (increase({__name__=~"aspnetcore_components_navigate_total|aspnetcore_components_handle_event_duration_seconds_count",service_namespace="browser",error_type!=""}[10m])) >= 3) and on(service_name, deployment_environment_name) ((sum by (service_name, deployment_environment_name) (increase({__name__=~"aspnetcore_components_navigate_total|aspnetcore_components_handle_event_duration_seconds_count",service_namespace="browser",error_type!=""}[10m])) / sum by (service_name, deployment_environment_name) (increase({__name__=~"aspnetcore_components_navigate_total|aspnetcore_components_handle_event_duration_seconds_count",service_namespace="browser"}[10m]))) > 0.05) and on(service_name, deployment_environment_name) (sum by (service_name, deployment_environment_name) (increase({__name__=~"aspnetcore_components_navigate_total|aspnetcore_components_handle_event_duration_seconds_count",service_namespace="browser"}[10m])) >= 20)
+        for: 5m
+        labels:
+          severity: warning
+          alert_owner: '{{ if match "^tactical-heroes-" $labels.service_name }}tactical-heroes{{ else if match "^dotnet-template-" $labels.service_name }}dotnet-template{{ else }}unclassified{{ end }}'
+          environment: '{{ $labels.deployment_environment_name }}'
+        annotations:
+          summary: Browser components repeatedly fail.
+          description: At least 3 failing Blazor observations and 20 total observations per ten minutes, with an error ratio above 5 percent, sustained for five minutes. These observations are not unique exceptions or users.
+  - name: kubernetes-basic
+    rules:
+      - alert: KubernetesContainerRestartsHigh
+        expr: max by (namespace, pod, container, uid) (increase_prometheus({__name__=~"kube_pod_(init_)?container_status_restarts_total"}[15m])) >= 3 unless on (namespace, pod, uid) (kube_pod_deletion_timestamp > 0) unless on (namespace, pod, uid) (kube_pod_status_phase{phase="Succeeded"} == 1)
+        for: 2m
+        labels:
+          severity: warning
+          alert_owner: '{{ if match "^dotnet-template-" $labels.namespace }}dotnet-template{{ else if match "^tactical-heroes-" $labels.namespace }}tactical-heroes{{ else if eq $labels.namespace "observability" }}observability{{ else }}core-platform{{ end }}'
+          environment: '{{ if match "-development$" $labels.namespace }}development{{ else }}production{{ end }}'
+        annotations:
+          summary: Container {{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) is restarting repeatedly.
+          description: At least 3 observed restarts in 15 minutes. Check the container logs and previous termination reason. New pods from a rollout do not count as restarts.
+      - alert: KubernetesContainerCrashLoopBackOff
+        expr: max by (namespace, pod, container, uid) (max_over_time({__name__=~"kube_pod_(init_)?container_status_waiting_reason",reason="CrashLoopBackOff"}[5m])) == 1 unless on (namespace, pod, uid) (kube_pod_deletion_timestamp > 0) unless on (namespace, pod, uid) (kube_pod_status_phase{phase="Succeeded"} == 1)
+        for: 10m
+        labels:
+          severity: critical
+          alert_owner: '{{ if match "^dotnet-template-" $labels.namespace }}dotnet-template{{ else if match "^tactical-heroes-" $labels.namespace }}tactical-heroes{{ else if eq $labels.namespace "observability" }}observability{{ else }}core-platform{{ end }}'
+          environment: '{{ if match "-development$" $labels.namespace }}development{{ else }}production{{ end }}'
+        annotations:
+          summary: Container {{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) is stuck in CrashLoopBackOff.
+          description: CrashLoopBackOff has kept recurring for 10 minutes. The five-minute observation window covers the backoff between attempts.
+      - alert: KubernetesContainerTerminatedAbnormally
+        expr: ((max by (namespace, pod, container, uid, reason) ({__name__=~"kube_pod_(init_)?container_status_last_terminated_reason",reason!="Completed"} == 1) and on (namespace, pod, uid, container) (max by (namespace, pod, container, uid) ({__name__=~"kube_pod_(init_)?container_status_last_terminated_exitcode"}) != 0) and on (namespace, pod, uid, container) (time() - max by (namespace, pod, container, uid) ({__name__=~"kube_pod_(init_)?container_status_last_terminated_timestamp"}) < 600)) or max by (namespace, pod, container, uid, reason) ({__name__=~"kube_pod_(init_)?container_status_terminated_reason",reason!="Completed"} == 1)) unless on (namespace, pod, uid) (kube_pod_deletion_timestamp > 0) unless on (namespace, pod, uid) (kube_pod_status_phase{phase="Succeeded"} == 1) unless on (namespace, pod, uid) ((kube_pod_info{created_by_kind="Job"} == 1) and on (namespace, pod, uid) (kube_pod_status_phase{phase="Failed"} == 1) and on (namespace, pod, uid) (time() - kube_pod_completion_time >= 600))
+        for: 1m
+        labels:
+          severity: warning
+          alert_owner: '{{ if match "^dotnet-template-" $labels.namespace }}dotnet-template{{ else if match "^tactical-heroes-" $labels.namespace }}tactical-heroes{{ else if eq $labels.namespace "observability" }}observability{{ else }}core-platform{{ end }}'
+          environment: '{{ if match "-development$" $labels.namespace }}development{{ else }}production{{ end }}'
+        annotations:
+          summary: Container {{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) terminated abnormally ({{ $labels.reason }}).
+          description: The container is currently terminated with a failure, or exited with a non-zero code in the last 10 minutes. Failed Job Pods stop alerting 10 minutes after completion; new failures and failed service containers remain actionable. Successful Completed containers are excluded.
+      - alert: KubernetesContainerStateMonitoringDown
+        expr: max(up{service_name="kube-state-metrics"}) == 0 or absent(max(up{service_name="kube-state-metrics"})) or absent(kube_pod_container_status_restarts_total)
+        for: 5m
+        labels:
+          severity: warning
+          alert_owner: observability
+          environment: production
+        annotations:
+          summary: Kubernetes container state monitoring is unavailable.
+          description: kube-state-metrics cannot be scraped or container state metrics are missing. Restart and crash status is unknown.
+      - alert: KubernetesNodeDown
+        expr: up{service_name="kubernetes-nodes"} == 0 or absent(up{service_name="kubernetes-nodes"})
+        for: 5m
+        labels:
+          severity: warning
+          alert_owner: core-platform
+          environment: production
+        annotations:
+          summary: Kubernetes node metrics are unavailable.
+          description: Kubelet node metrics have been unavailable for at least 5 minutes.
+      - alert: KubernetesCadvisorDown
+        expr: up{service_name="kubernetes-cadvisor"} == 0 or absent(up{service_name="kubernetes-cadvisor"})
+        for: 5m
+        labels:
+          severity: warning
+          alert_owner: core-platform
+          environment: production
+        annotations:
+          summary: Kubernetes cAdvisor metrics are unavailable.
+          description: Kubelet cAdvisor container metrics have been unavailable for at least 5 minutes.
+      - alert: KubernetesLogCollectionDown
+        expr: kube_daemonset_status_number_unavailable{namespace="observability",daemonset="otel-logs-agent"} > 0 or absent(kube_daemonset_status_desired_number_scheduled{namespace="observability",daemonset="otel-logs-agent"})
+        for: 5m
+        labels:
+          severity: critical
+          alert_owner: observability
+          environment: production
+        annotations:
+          summary: Kubernetes log collection is incomplete.
+          description: At least one Kubernetes node has no healthy OpenTelemetry filelog collector, so its container logs may be missing from VictoriaLogs.
+      - alert: LinuxNodeExporterDown
+        expr: up{service_name="linux-node-exporter"} == 0 or absent(up{service_name="linux-node-exporter"})
+        for: 5m
+        labels:
+          severity: warning
+          alert_owner: core-platform
+          environment: production
+        annotations:
+          summary: Linux node exporter metrics are unavailable.
+          description: Host OS metrics from node-exporter have been unavailable for at least 5 minutes.
+      - alert: TelegramAlertGatewayDown
+        expr: kube_deployment_status_replicas_available{namespace="observability",deployment="telegram-alert-gateway"} < 1 or absent(kube_deployment_status_replicas_available{namespace="observability",deployment="telegram-alert-gateway"})
+        for: 2m
+        labels:
+          severity: critical
+          alert_owner: observability
+          environment: production
+        annotations:
+          summary: Telegram alert gateway is unavailable.
+          description: No Telegram gateway replica has been ready for two minutes.
+      - alert: TelegramAlertGatewayDeliveryFailures
+        expr: increase(telegram_alert_gateway_notifications_failed_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+          alert_owner: observability
+          environment: production
+        annotations:
+          summary: Telegram alert gateway cannot deliver notifications.
+          description: At least one Telegram delivery attempt failed during the last five minutes.
+      - alert: AlertmanagerGatewayDeliveryFailures
+        expr: increase(alertmanager_notifications_failed_total{integration="webhook"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+          alert_owner: observability
+          environment: production
+        annotations:
+          summary: Alertmanager cannot reach the Telegram alert gateway.
+          description: At least one Alertmanager webhook delivery failed during the last five minutes.
+      - alert: HostHighCpu
+        expr: 100 * (1 - avg by (service_name, service_instance_id, k8s_node_name) (rate(node_cpu_seconds_total{service_name="linux-node-exporter",mode="idle"}[5m]))) > 85
+        for: 10m
+        labels:
+          severity: warning
+          alert_owner: core-platform
+          environment: production
+        annotations:
+          summary: Host CPU usage is high.
+          description: Host CPU usage has stayed above 85 percent for at least 10 minutes.
+      - alert: HostHighMemory
+        expr: 100 * (1 - (sum by (service_name, service_instance_id, k8s_node_name) (node_memory_MemAvailable_bytes{service_name="linux-node-exporter"}) / sum by (service_name, service_instance_id, k8s_node_name) (node_memory_MemTotal_bytes{service_name="linux-node-exporter"}))) > 90
+        for: 10m
+        labels:
+          severity: warning
+          alert_owner: core-platform
+          environment: production
+        annotations:
+          summary: Host memory usage is high.
+          description: Host memory usage has stayed above 90 percent for at least 10 minutes.
+      - alert: HostFilesystemHighUsage
+        expr: 100 * (1 - (sum by (service_name, service_instance_id, k8s_node_name, mountpoint) (node_filesystem_avail_bytes{service_name="linux-node-exporter",fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/run.*|/var/lib/kubelet/pods.*"}) / sum by (service_name, service_instance_id, k8s_node_name, mountpoint) (node_filesystem_size_bytes{service_name="linux-node-exporter",fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/run.*|/var/lib/kubelet/pods.*"}))) > 85
+        for: 10m
+        labels:
+          severity: warning
+          alert_owner: core-platform
+          environment: production
+        annotations:
+          summary: Host filesystem usage is high.
+          description: Host filesystem usage has stayed above 85 percent for at least 10 minutes.
+      - alert: WolverineInboxBacklogHigh
+        expr: max by (service_name) (wolverine_inbox_count_Messages) > 100
+        for: 10m
+        labels:
+          severity: warning
+          alert_owner: '{{ if match "^dotnet-template-" $labels.service_name }}dotnet-template{{ else if match "^tactical-heroes-" $labels.service_name }}tactical-heroes{{ else if match "^telegram-alert-gateway$" $labels.service_name }}observability{{ else }}unclassified{{ end }}'
+          environment: '{{ if match "-development$" $labels.service_name }}development{{ else if match "-production$" $labels.service_name }}production{{ else if match "^telegram-alert-gateway$" $labels.service_name }}production{{ else }}unknown{{ end }}'
+        annotations:
+          summary: Wolverine durable inbox contains {{ $value | humanize }} messages.
+          description: The shared inbox has exceeded the configured message threshold for 10 minutes.
+      - alert: WolverineOutboxBacklogHigh
+        expr: max by (service_name) (wolverine_outbox_count_Messages) > 100
+        for: 10m
+        labels:
+          severity: warning
+          alert_owner: '{{ if match "^dotnet-template-" $labels.service_name }}dotnet-template{{ else if match "^tactical-heroes-" $labels.service_name }}tactical-heroes{{ else if match "^telegram-alert-gateway$" $labels.service_name }}observability{{ else }}unclassified{{ end }}'
+          environment: '{{ if match "-development$" $labels.service_name }}development{{ else if match "-production$" $labels.service_name }}production{{ else if match "^telegram-alert-gateway$" $labels.service_name }}production{{ else }}unknown{{ end }}'
+        annotations:
+          summary: Wolverine durable outbox contains {{ $value | humanize }} messages.
+          description: The shared outbox has exceeded the configured message threshold for 10 minutes; inspect delivery and transport availability.
+      - alert: WolverineDeadLettersArriving
+        expr: sum by (service_name) (increase(wolverine_dead_letter_queue_Messages_total[15m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          alert_owner: '{{ if match "^dotnet-template-" $labels.service_name }}dotnet-template{{ else if match "^tactical-heroes-" $labels.service_name }}tactical-heroes{{ else if match "^telegram-alert-gateway$" $labels.service_name }}observability{{ else }}unclassified{{ end }}'
+          environment: '{{ if match "-development$" $labels.service_name }}development{{ else if match "-production$" $labels.service_name }}production{{ else if match "^telegram-alert-gateway$" $labels.service_name }}production{{ else }}unknown{{ end }}'
+        annotations:
+          summary: Wolverine DLQ received {{ $value | humanize }} messages in 15 minutes.
+          description: New messages entered dead-letter handling during the last 15 minutes. This event count is separate from current inventory.
+      - alert: WolverineDeadLetterBacklogHigh
+        expr: max by (service_name) (wolverine_persistence_dead_letters) > 10
+        for: 5m
+        labels:
+          severity: critical
+          alert_owner: '{{ if match "^dotnet-template-" $labels.service_name }}dotnet-template{{ else if match "^tactical-heroes-" $labels.service_name }}tactical-heroes{{ else if match "^telegram-alert-gateway$" $labels.service_name }}observability{{ else }}unclassified{{ end }}'
+          environment: '{{ if match "-development$" $labels.service_name }}development{{ else if match "-production$" $labels.service_name }}production{{ else if match "^telegram-alert-gateway$" $labels.service_name }}production{{ else }}unknown{{ end }}'
+        annotations:
+          summary: Wolverine DLQ contains {{ $value | humanize }} messages.
+          description: Current persisted dead letters have exceeded the configured limit for five minutes.
+      - alert: WolverineDeadLetterOldMessages
+        expr: (max by (service_name) (wolverine_persistence_dead_letter_oldest_age_seconds) > 3600) and on (service_name) (max by (service_name) (wolverine_persistence_dead_letters) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          alert_owner: '{{ if match "^dotnet-template-" $labels.service_name }}dotnet-template{{ else if match "^tactical-heroes-" $labels.service_name }}tactical-heroes{{ else if match "^telegram-alert-gateway$" $labels.service_name }}observability{{ else }}unclassified{{ end }}'
+          environment: '{{ if match "-development$" $labels.service_name }}development{{ else if match "-production$" $labels.service_name }}production{{ else if match "^telegram-alert-gateway$" $labels.service_name }}production{{ else }}unknown{{ end }}'
+        annotations:
+          summary: The oldest Wolverine DLQ message is {{ $value | humanizeDuration }} old.
+          description: The oldest DLQ message exceeds the age limit measured from original sent_at, not time of DLQ insertion.
+      - alert: WolverineScheduledMessagesOverdue
+        expr: max by (service_name) (wolverine_persistence_scheduled_overdue_seconds) > 300
+        for: 5m
+        labels:
+          severity: warning
+          alert_owner: '{{ if match "^dotnet-template-" $labels.service_name }}dotnet-template{{ else if match "^tactical-heroes-" $labels.service_name }}tactical-heroes{{ else if match "^telegram-alert-gateway$" $labels.service_name }}observability{{ else }}unclassified{{ end }}'
+          environment: '{{ if match "-development$" $labels.service_name }}development{{ else if match "-production$" $labels.service_name }}production{{ else if match "^telegram-alert-gateway$" $labels.service_name }}production{{ else }}unknown{{ end }}'
+        annotations:
+          summary: Wolverine delayed messages are {{ $value | humanizeDuration }} overdue.
+          description: The oldest scheduled inbox message is past its execution time by more than the configured delay; future scheduled messages are excluded.
+      - alert: WolverineRecurringScheduleOverdue
+        expr: max by (service_name, schedule_name) (wolverine_persistence_recurring_overdue_seconds) > 300
+        for: 5m
+        labels:
+          severity: warning
+          alert_owner: '{{ if match "^dotnet-template-" $labels.service_name }}dotnet-template{{ else if match "^tactical-heroes-" $labels.service_name }}tactical-heroes{{ else if match "^telegram-alert-gateway$" $labels.service_name }}observability{{ else }}unclassified{{ end }}'
+          environment: '{{ if match "-development$" $labels.service_name }}development{{ else if match "-production$" $labels.service_name }}production{{ else if match "^telegram-alert-gateway$" $labels.service_name }}production{{ else }}unknown{{ end }}'
+        annotations:
+          summary: Wolverine schedule {{ $labels.schedule_name }} is {{ $value | humanizeDuration }} overdue.
+          description: An unpaused schedule has a recorded next occurrence older than the delay limit. Inspect the recurring agent and durable delivery; this is not a business-success check.
+      - alert: QuartzJobFailed
+        expr: sum by (service_name, quartz_job_group, quartz_job_name) (increase(quartz_job_execution_duration_seconds_count{error_type!=""}[15m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          alert_owner: '{{ if match "^dotnet-template-" $labels.service_name }}dotnet-template{{ else if match "^tactical-heroes-" $labels.service_name }}tactical-heroes{{ else if match "^telegram-alert-gateway$" $labels.service_name }}observability{{ else }}unclassified{{ end }}'
+          environment: '{{ if match "-development$" $labels.service_name }}development{{ else if match "-production$" $labels.service_name }}production{{ else if match "^telegram-alert-gateway$" $labels.service_name }}production{{ else }}unknown{{ end }}'
+        annotations:
+          summary: Quartz job {{ $labels.quartz_job_group }}/{{ $labels.quartz_job_name }} failed.
+          description: At least one job execution completed with an error in the last 15 minutes. Inspect the linked job metrics and traces.
+      - alert: QuartzTriggerMisfires
+        expr: sum by (service_name, quartz_scheduler_name) (increase(quartz_trigger_misfire_total[15m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          alert_owner: '{{ if match "^dotnet-template-" $labels.service_name }}dotnet-template{{ else if match "^tactical-heroes-" $labels.service_name }}tactical-heroes{{ else if match "^telegram-alert-gateway$" $labels.service_name }}observability{{ else }}unclassified{{ end }}'
+          environment: '{{ if match "-development$" $labels.service_name }}development{{ else if match "-production$" $labels.service_name }}production{{ else if match "^telegram-alert-gateway$" $labels.service_name }}production{{ else }}unknown{{ end }}'
+        annotations:
+          summary: Quartz scheduler {{ $labels.quartz_scheduler_name }} reported {{ $value | humanize }} misfires.
+          description: The scheduler reported at least one trigger misfire in the last 15 minutes.
+      - alert: QuartzJobSlow
+        expr: ((sum by (service_name, quartz_job_group, quartz_job_name) (rate(quartz_job_execution_duration_seconds_sum[15m])) / sum by (service_name, quartz_job_group, quartz_job_name) (rate(quartz_job_execution_duration_seconds_count[15m]))) > 60) and on (service_name, quartz_job_group, quartz_job_name) (sum by (service_name, quartz_job_group, quartz_job_name) (increase(quartz_job_execution_duration_seconds_count[15m])) >= 5)
+        for: 15m
+        labels:
+          severity: warning
+          alert_owner: '{{ if match "^dotnet-template-" $labels.service_name }}dotnet-template{{ else if match "^tactical-heroes-" $labels.service_name }}tactical-heroes{{ else if match "^telegram-alert-gateway$" $labels.service_name }}observability{{ else }}unclassified{{ end }}'
+          environment: '{{ if match "-development$" $labels.service_name }}development{{ else if match "-production$" $labels.service_name }}production{{ else if match "^telegram-alert-gateway$" $labels.service_name }}production{{ else }}unknown{{ end }}'
+        annotations:
+          summary: Quartz job {{ $labels.quartz_job_group }}/{{ $labels.quartz_job_name }} mean duration is {{ $value | humanizeDuration }}.
+          description: Mean duration exceeds the configured limit for 15 minutes, with at least five completed executions per 15-minute window. The mean is weighted by execution count across replicas; this does not detect an execution that never finishes.
+      - alert: ApplicationSlowHttpRequests
+        expr: (histogram_quantile(0.95, sum by (le, service_name, http_route) (rate(http_server_request_duration_seconds_bucket{http_route!=""}[5m]))) > 2) and on(service_name, http_route) (sum by (service_name, http_route) (increase(http_server_request_duration_seconds_count{http_route!=""}[5m])) >= 20)
+        for: 5m
+        labels:
+          severity: warning
+          alert_owner: '{{ if match "^dotnet-template-" $labels.service_name }}dotnet-template{{ else if match "^tactical-heroes-" $labels.service_name }}tactical-heroes{{ else if match "^telegram-alert-gateway$" $labels.service_name }}observability{{ else }}unclassified{{ end }}'
+          environment: '{{ if match "-development$" $labels.service_name }}development{{ else if match "-production$" $labels.service_name }}production{{ else if match "^telegram-alert-gateway$" $labels.service_name }}production{{ else }}unknown{{ end }}'
+        annotations:
+          summary: Application HTTP route is slow.
+          description: Application route p95 latency has stayed above 2 seconds for at least 5 minutes, with at least 20 requests per five-minute window.
+      - alert: ApplicationHigh5xxErrorRate
+        expr: ((sum by (service_name, http_route) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5..",http_route!=""}[5m])) / sum by (service_name, http_route) (rate(http_server_request_duration_seconds_count{http_route!=""}[5m]))) > 0.05) and on(service_name, http_route) (sum by (service_name, http_route) (increase(http_server_request_duration_seconds_count{http_route!=""}[5m])) >= 20)
+        for: 1m
+        labels:
+          severity: critical
+          alert_owner: '{{ if match "^dotnet-template-" $labels.service_name }}dotnet-template{{ else if match "^tactical-heroes-" $labels.service_name }}tactical-heroes{{ else if match "^telegram-alert-gateway$" $labels.service_name }}observability{{ else }}unclassified{{ end }}'
+          environment: '{{ if match "-development$" $labels.service_name }}development{{ else if match "-production$" $labels.service_name }}production{{ else if match "^telegram-alert-gateway$" $labels.service_name }}production{{ else }}unknown{{ end }}'
+        annotations:
+          summary: Application 5xx error rate is high.
+          description: Application route 5xx error ratio has stayed above 5 percent for at least 1 minute, with at least 20 requests per five-minute window.
+      - alert: ApplicationHighGcPause
+        expr: sum by (service_name) (rate(dotnet_gc_pause_time_seconds_total[5m])) > 0.10
+        for: 5m
+        labels:
+          severity: warning
+          alert_owner: '{{ if match "^dotnet-template-" $labels.service_name }}dotnet-template{{ else if match "^tactical-heroes-" $labels.service_name }}tactical-heroes{{ else if match "^telegram-alert-gateway$" $labels.service_name }}observability{{ else }}unclassified{{ end }}'
+          environment: '{{ if match "-development$" $labels.service_name }}development{{ else if match "-production$" $labels.service_name }}production{{ else if match "^telegram-alert-gateway$" $labels.service_name }}production{{ else }}unknown{{ end }}'
+        annotations:
+          summary: Application GC pause ratio is high.
+          description: .NET GC pause time has stayed above 10 percent of wall time for at least 5 minutes.
+      - alert: ApplicationHighCpu
+        expr: 100 * sum by (service_name, service_instance_id) (rate(dotnet_process_cpu_time_seconds_total[5m])) / max by (service_name, service_instance_id) (dotnet_process_cpu_count) > 80
+        for: 10m
+        labels:
+          severity: warning
+          alert_owner: '{{ if match "^dotnet-template-" $labels.service_name }}dotnet-template{{ else if match "^tactical-heroes-" $labels.service_name }}tactical-heroes{{ else if match "^telegram-alert-gateway$" $labels.service_name }}observability{{ else }}unclassified{{ end }}'
+          environment: '{{ if match "-development$" $labels.service_name }}development{{ else if match "-production$" $labels.service_name }}production{{ else if match "^telegram-alert-gateway$" $labels.service_name }}production{{ else }}unknown{{ end }}'
+        annotations:
+          summary: Application CPU usage is high.
+          description: Application process CPU usage has stayed above 80 percent for at least 10 minutes.
+      - alert: ApplicationHighMemoryUsage
+        expr: 100 * (sum by (namespace, pod, container) (container_memory_working_set_bytes{namespace=~".*-(development|production)",container!="",container!="POD",pod!=""}) / sum by (namespace, pod, container) (container_spec_memory_limit_bytes{namespace=~".*-(development|production)",container!="",container!="POD",pod!=""} > 0)) > 85
+        for: 10m
+        labels:
+          severity: warning
+          alert_owner: '{{ if match "^dotnet-template-" $labels.namespace }}dotnet-template{{ else if match "^tactical-heroes-" $labels.namespace }}tactical-heroes{{ else }}unclassified{{ end }}'
+          environment: '{{ if match "-development$" $labels.namespace }}development{{ else if match "-production$" $labels.namespace }}production{{ else }}unknown{{ end }}'
+        annotations:
+          summary: Application container memory usage is high.
+          description: Application container memory usage has stayed above 85 percent of its Kubernetes limit for at least 10 minutes.
+      - alert: ApplicationHighExceptionRate
+        expr: sum by (service_name) (rate(dotnet_exceptions_total[5m])) > 1
+        for: 5m
+        labels:
+          severity: warning
+          alert_owner: '{{ if match "^dotnet-template-" $labels.service_name }}dotnet-template{{ else if match "^tactical-heroes-" $labels.service_name }}tactical-heroes{{ else if match "^telegram-alert-gateway$" $labels.service_name }}observability{{ else }}unclassified{{ end }}'
+          environment: '{{ if match "-development$" $labels.service_name }}development{{ else if match "-production$" $labels.service_name }}production{{ else if match "^telegram-alert-gateway$" $labels.service_name }}production{{ else }}unknown{{ end }}'
+        annotations:
+          summary: Application exception rate is high.
+          description: .NET exception rate has stayed above 1 exception per second for at least 5 minutes.
+  - name: alerting
+    rules:
+      - alert: AlertmanagerDown
+        expr: up{service_name="alertmanager"} == 0 or absent(up{service_name="alertmanager"})
+        for: 2m
+        labels:
+          severity: critical
+          alert_owner: observability
+          environment: production
+        annotations:
+          summary: Alertmanager is unavailable.
+      - alert: VMAlertEvaluationFailures
+        expr: increase(vmalert_execution_errors_total[5m]) > 0
+        for: 2m
+        labels:
+          severity: critical
+          alert_owner: observability
+          environment: production
+        annotations:
+          summary: VMAlert cannot evaluate one or more rules.
+      - alert: VMAlertNotificationFailures
+        expr: increase(vmalert_alerts_send_errors_total[5m]) > 0
+        for: 2m
+        labels:
+          severity: critical
+          alert_owner: observability
+          environment: production
+        annotations:
+          summary: VMAlert cannot deliver alerts to Alertmanager.
