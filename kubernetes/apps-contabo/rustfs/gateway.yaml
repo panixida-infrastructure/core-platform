@@ -63,9 +63,8 @@ spec:
     - sessionPersistence:
         type: Cookie
         sessionName: rustfs-route
-        absoluteTimeout: 5m
         cookieConfig:
-          lifetimeType: Permanent
+          lifetimeType: Session
       backendRefs:
         - name: rustfs-svc
           port: 9001

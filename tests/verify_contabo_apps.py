@@ -220,7 +220,10 @@ class ContaboApps(unittest.TestCase):
         origin = "https://" + console["hostnames"][0]
         self.assertEqual(oidc["REDIRECT_URI"]["value"], origin + "/rustfs/admin/v3/oidc/callback/default")
         self.assertEqual(oidc["REDIRECT_URI_DYNAMIC"]["value"], "off")
-        self.assertEqual(console["rules"][0]["sessionPersistence"]["type"], "Cookie")
+        persistence = console["rules"][0]["sessionPersistence"]
+        self.assertEqual(persistence["type"], "Cookie")
+        self.assertEqual(persistence["cookieConfig"]["lifetimeType"], "Session")
+        self.assertNotIn("absoluteTimeout", persistence)
         public = self.resource("rustfs", "HTTPRoute", "s3")["spec"]
         self.assertTrue(all("sessionPersistence" not in rule for rule in public["rules"]))
 
