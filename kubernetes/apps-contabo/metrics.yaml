@@ -13,6 +13,11 @@ spec:
       targetRevision: main
       path: kubernetes/apps-contabo/metrics
       ref: platform
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/charts/victoria-credentials
+      helm:
+        releaseName: victoriametrics
     - repoURL: https://victoriametrics.github.io/helm-charts/
       chart: victoria-metrics-single
       targetRevision: "0.53.0"
