@@ -103,6 +103,20 @@ spec:
           selector:
             matchLabels:
               kubernetes.io/metadata.name: kargo
+    - name: openbao-https
+      hostname: secrets.contabo.panixida.ru
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: openbao-contabo-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: secrets
     - name: rustfs-https
       hostname: rustfs.contabo.panixida.ru
       protocol: HTTPS

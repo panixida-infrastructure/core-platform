@@ -22,6 +22,9 @@ spec:
             podManagementPolicy: Parallel
             updateStrategyType: RollingUpdate
             configAnnotation: true
+            hostAliases:
+              - ip: 10.106.84.59
+                hostnames: [identity.contabo.panixida.ru]
             authDelegator:
               enabled: false
             serviceAccount:
@@ -47,7 +50,55 @@ spec:
                       protocol: TCP
                     - port: 8201
                       protocol: TCP
+                - from:
+                    - namespaceSelector:
+                        matchLabels:
+                          kubernetes.io/metadata.name: envoy-gateway-system
+                      podSelector:
+                        matchLabels:
+                          gateway.envoyproxy.io/owning-gateway-name: core-platform
+                  ports:
+                    - port: 8200
+                - from:
+                    - namespaceSelector:
+                        matchLabels:
+                          kubernetes.io/metadata.name: external-secrets
+                      podSelector:
+                        matchLabels:
+                          app.kubernetes.io/name: external-secrets
+                          app.kubernetes.io/instance: external-secrets
+                  ports:
+                    - port: 8200
+                      protocol: TCP
               egress:
+                - to:
+                    - namespaceSelector:
+                        matchLabels:
+                          kubernetes.io/metadata.name: envoy-gateway-system
+                      podSelector:
+                        matchLabels:
+                          gateway.envoyproxy.io/owning-gateway-name: core-platform
+                  ports:
+                    - port: 10443
+                      protocol: TCP
+                - to:
+                    - ipBlock:
+                        cidr: 10.77.0.1/32
+                    - ipBlock:
+                        cidr: 10.77.0.2/32
+                    - ipBlock:
+                        cidr: 10.77.0.3/32
+                  ports:
+                    - port: 6443
+                      protocol: TCP
+                - to:
+                    - ipBlock:
+                        cidr: 10.96.0.1/32
+                    - ipBlock:
+                        cidr: 10.106.84.59/32
+                  ports:
+                    - port: 443
+                      protocol: TCP
                 - to:
                     - podSelector: *peers
                   ports: *peerPorts
@@ -102,7 +153,7 @@ spec:
                 enabled: true
                 setNodeId: true
                 config: |
-                  ui = false
+                  ui = true
 
                   listener "tcp" {
                     address = "0.0.0.0:8200"

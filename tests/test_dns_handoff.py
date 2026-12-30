@@ -34,7 +34,7 @@ class DnsHandoff(unittest.TestCase):
         gateways = [
             record("contabo_" + service, node, "create", host=host)
             for service, host in (("identity", "identity.contabo"), ("kargo", "kargo.contabo"),
-                                  ("rustfs", "rustfs.contabo"), ("s3", "s3"))
+                                  ("rustfs", "rustfs.contabo"), ("openbao", "secrets.contabo"), ("s3", "s3"))
             for node in "ab"
         ]
         existing = record("timeweb", "identity", "no-op", "101")

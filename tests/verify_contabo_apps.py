@@ -136,7 +136,8 @@ class ContaboApps(unittest.TestCase):
         public = self.resource("envoy-gateway", "Gateway", "core-platform-public")["spec"]
         private = self.resource("envoy-gateway", "Gateway", "core-platform")["spec"]
         for owner, section in (("keycloak", "identity-https"), (app, "vpn-https"),
-                               ("kargo", "kargo-https"), ("rustfs", "rustfs-https")):
+                               ("kargo", "kargo-https"), ("rustfs", "rustfs-https"),
+                               ("openbao", "openbao-https")):
             route = self.resource(owner, "HTTPRoute", owner)["spec"]
             host, = route["hostnames"]
             self.assertIn(host, config["data"]["Corefile"].split())
@@ -166,7 +167,10 @@ class ContaboApps(unittest.TestCase):
             if isinstance(target, str):
                 target, = [p["containerPort"] for c in pod["spec"]["containers"] for p in c.get("ports", [])
                            if p.get("name") == target]
-            ingress, = [rule for rule in policy["ingress"] if {"port": target} in rule["ports"]]
+            ingress, = [rule for rule in policy["ingress"]
+                        if any(p["port"] == target for p in rule["ports"])
+                        and any(src.get("namespaceSelector", {}).get("matchLabels", {}).get(
+                            "kubernetes.io/metadata.name") == ns for src in rule["from"])]
             self.assertEqual(ingress["from"], [{
                 "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": ns}},
                 "podSelector": {"matchLabels": {"gateway.envoyproxy.io/owning-gateway-name": "core-platform"}},
@@ -235,6 +239,8 @@ class ContaboApps(unittest.TestCase):
         portal = self.resource("wireguard-portal", "Deployment", "wireguard-portal")
         aliases = portal["spec"]["template"]["spec"]["hostAliases"]
         self.assertIn({"ip": address, "hostnames": [host]}, aliases)
+        bao = self.resource("openbao", "StatefulSet", "openbao")["spec"]["template"]["spec"]
+        self.assertIn({"ip": address, "hostnames": [host]}, bao["hostAliases"])
         for app, kind, name in (("kargo", "Deployment", "kargo-api"), ("rustfs", "StatefulSet", "rustfs")):
             spec = self.resource(app, kind, name)["spec"]["template"]["spec"]
             mount, = [m for m in spec["containers"][0]["volumeMounts"] if m["mountPath"] == "/etc/hosts"]
@@ -284,9 +290,44 @@ class ContaboApps(unittest.TestCase):
         for i in range(3):
             peer = env["BAO_API_ADDR"]["value"].replace("$(BAO_K8S_POD_NAME)", f"openbao-{i}")
             self.assertIn(f'leader_api_addr = "{peer}"', config)
-        ingress, = self.resource("openbao", "NetworkPolicy", "openbao")["spec"]["ingress"]
+        rules = self.resource("openbao", "NetworkPolicy", "openbao")["spec"]["ingress"]
+        ingress, = [r for r in rules if any(p["port"] == 8201 for p in r["ports"])]
         self.assertEqual(ingress["from"], [{"podSelector": spec["selector"]}])
         self.assertCountEqual([p["port"] for p in ingress["ports"]], [8200, 8201])
+
+    def test_openbao_access(self):
+        app = "external-secrets"
+        store = self.resource(app, "SecretStore", "openbao")
+        provider = store["spec"]["provider"]["vault"]
+        tls = self.resource("openbao", "BackendTLSPolicy", "openbao")["spec"]
+        validation = tls["validation"]
+        self.assertEqual(provider["server"], "https://" + validation["hostname"] + ":8200")
+        self.assertEqual(validation["caCertificateRefs"], [
+            {"group": "", "kind": "ConfigMap", "name": provider["caProvider"]["name"]}])
+        cert = self.resource("openbao", "Certificate", "openbao-tls")
+        self.assertIn(validation["hostname"], cert["spec"]["dnsNames"])
+        issuer = provider["auth"]["kubernetes"]["serviceAccountRef"]
+        self.assertEqual(issuer["audiences"], ["openbao"])
+        sa = self.resource(app, "ServiceAccount", issuer["name"])
+        self.assertFalse(sa["automountServiceAccountToken"])
+        binding = self.resource(app, "RoleBinding", "external-secrets-token")
+        role = self.resource(app, "Role", binding["roleRef"]["name"])
+        for obj in (sa, role, binding):
+            self.assertEqual(obj["metadata"]["namespace"], store["metadata"]["namespace"])
+        self.assertEqual(role["rules"], [{"apiGroups": [""], "resources": ["serviceaccounts/token"],
+                                          "resourceNames": [issuer["name"]], "verbs": ["create"]}])
+        controller = self.resource(app, "Deployment", app)["spec"]["template"]
+        self.assertEqual(binding["subjects"], [{"kind": "ServiceAccount", "namespace": app,
+                                                "name": controller["spec"]["serviceAccountName"]}])
+        rules = self.resource("openbao", "NetworkPolicy", "openbao")["spec"]["ingress"]
+        self.assertEqual(len(rules), 3)
+        eso, = [r for r in rules if r["from"][0].get("namespaceSelector") ==
+                {"matchLabels": {"kubernetes.io/metadata.name": app}}]
+        self.assertEqual(eso["ports"], [{"port": 8200, "protocol": "TCP"}])
+        origin, = eso["from"]
+        self.assertEqual(origin["podSelector"]["matchLabels"], {
+            key: controller["metadata"]["labels"][key]
+            for key in ("app.kubernetes.io/name", "app.kubernetes.io/instance")})
 
     def test_keycloak_database(self):
         cluster = self.resource("postgresql", "Cluster", "postgres")["metadata"]

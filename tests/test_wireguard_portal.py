@@ -95,7 +95,7 @@ class PortalTests(unittest.TestCase):
                 time.sleep(0.2)
         for tcp in (False, True):
             for host in ("identity.contabo.panixida.ru", "kargo.contabo.panixida.ru",
-                         "rustfs.contabo.panixida.ru", "vpn.contabo.panixida.ru"):
+                         "rustfs.contabo.panixida.ru", "secrets.contabo.panixida.ru", "vpn.contabo.panixida.ru"):
                 response = query(host, tcp)
                 self.assertEqual(response[3] & 15, 0)
                 self.assertEqual(response[6:8], b"\x00\x01")

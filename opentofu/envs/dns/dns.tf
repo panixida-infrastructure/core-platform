@@ -69,6 +69,19 @@ resource "twc_dns_rr" "contabo_rustfs" {
   }
 }
 
+resource "twc_dns_rr" "contabo_openbao" {
+  for_each = toset(["a", "b"])
+
+  zone_id = data.twc_dns_zone.panixida_ru.id
+  name    = "secrets.contabo"
+  type    = "A"
+  value   = var.contabo_gateway_addresses[each.key]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 resource "twc_dns_rr" "contabo_s3" {
   for_each = toset(["a", "b"])
 
@@ -116,6 +129,7 @@ output "dns_records" {
       contabo_identity = "identity.contabo.panixida.ru"
       contabo_kargo    = "kargo.contabo.panixida.ru"
       contabo_rustfs   = "rustfs.contabo.panixida.ru"
+      contabo_openbao  = "secrets.contabo.panixida.ru"
       contabo_s3       = "s3.panixida.ru"
       contabo_vpn      = "vpn.contabo.panixida.ru"
       contabo_wg       = "wg.contabo.panixida.ru"

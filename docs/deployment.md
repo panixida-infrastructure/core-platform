@@ -240,8 +240,28 @@ The `valkey` service routes to both instances and is unsafe for writes.
 
 ### Contabo OpenBao
 
-The [OpenBao application](../kubernetes/apps-contabo/openbao.yaml) holds the
-StatefulSet at zero replicas during the offline migration. Kubernetes retains
+The [OpenBao application](../kubernetes/apps-contabo/openbao.yaml) runs three
+Raft voters. The [UI](https://secrets.contabo.panixida.ru) and CLI use the
+private Gateway over the corporate VPN. Apply the DNS target for ACME and route
+this hostname through the corporate tunnel. Only members of `/openbao-admins`
+receive the `platform-admin` policy through Keycloak.
+
+For a restored installation, retire old Kubernetes auth roles before allowing
+TokenReview. With the Contabo admin context and a temporary Keycloak service
+client, run [configure-openbao.py](../scripts/kubernetes/configure-openbao.py).
+It publishes the public OpenBao CA to the Gateway backend and SecretStore,
+registers the OIDC client and configures the existing auth mounts. Remove the
+temporary client. Repeat CA publication when rotating the CA.
+
+The [External Secrets operator](../kubernetes/apps-contabo/external-secrets.yaml)
+watches `observability`. Its `openbao` SecretStore uses short-lived tokens for
+`observability-external-secrets` and can read only `secret/core-platform/observability`.
+Check `kubectl -n observability describe secretstore openbao` and verify each
+ExternalSecret separately.
+
+#### Offline restore
+
+Hold the StatefulSet at zero replicas in Git during the copy. Kubernetes retains
 all three PVCs. Never run `bao operator init` on the target.
 
 1. Before cutover, verify access to the original static seal key and an
