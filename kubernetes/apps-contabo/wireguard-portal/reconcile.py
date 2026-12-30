@@ -125,7 +125,6 @@ def main():
             pending.write_text("".join(line + "\n" for line in bindings))
             pending.replace(state)
         except Exception as error:
-            # Never log HTTP bodies, keys, bearer tokens or user identifiers.
             print("VPN reconciliation failed:", error if type(error) is RuntimeError else type(error).__name__)
         time.sleep(20)
 
