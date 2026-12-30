@@ -134,7 +134,8 @@ class ContaboApps(unittest.TestCase):
 
         public = self.resource("envoy-gateway", "Gateway", "core-platform-public")["spec"]
         private = self.resource("envoy-gateway", "Gateway", "core-platform")["spec"]
-        for owner, section in (("keycloak", "identity-https"), (app, "vpn-https"), ("kargo", "kargo-https")):
+        for owner, section in (("keycloak", "identity-https"), (app, "vpn-https"),
+                               ("kargo", "kargo-https"), ("rustfs", "rustfs-https")):
             route = self.resource(owner, "HTTPRoute", owner)["spec"]
             host, = route["hostnames"]
             self.assertIn(host, config["data"]["Corefile"].split())
@@ -157,9 +158,10 @@ class ContaboApps(unittest.TestCase):
             self.assertEqual(service.get("type", "ClusterIP"), "ClusterIP")
             port, = [p for p in service["ports"] if p["port"] == backend["port"]]
             target = port.get("targetPort", port["port"])
-            pod = self.resource(owner, "Deployment", backend["name"])["spec"]["template"]
-            for selector in (service["selector"], policy["podSelector"]["matchLabels"]):
-                self.assertTrue(selector.items() <= pod["metadata"]["labels"].items())
+            pod, = [r["spec"]["template"] for r in self.resources[owner]
+                    if r["kind"] in ("Deployment", "StatefulSet") and
+                    service["selector"].items() <= r["spec"]["template"]["metadata"]["labels"].items()]
+            self.assertTrue(policy["podSelector"]["matchLabels"].items() <= pod["metadata"]["labels"].items())
             if isinstance(target, str):
                 target, = [p["containerPort"] for c in pod["spec"]["containers"] for p in c.get("ports", [])
                            if p.get("name") == target]
@@ -168,6 +170,39 @@ class ContaboApps(unittest.TestCase):
                 "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": ns}},
                 "podSelector": {"matchLabels": {"gateway.envoyproxy.io/owning-gateway-name": "core-platform"}},
             }])
+
+    def test_rustfs(self):
+        stateful = self.resource("rustfs", "StatefulSet", "rustfs")["spec"]
+        self.assertEqual(stateful["replicas"], 3)
+        self.assertEqual(stateful["podManagementPolicy"], "Parallel")
+        claims = stateful["volumeClaimTemplates"]
+        self.assertEqual([c["spec"]["storageClassName"] for c in claims], ["longhorn-local"] * 2)
+        pod = stateful["template"]["spec"]
+        affinity = pod["affinity"]["podAntiAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]
+        self.assertEqual(affinity[0]["topologyKey"], "kubernetes.io/hostname")
+        self.assertIn({"secretRef": {"name": "rustfs-credentials"}}, pod["containers"][0]["envFrom"])
+        self.assertFalse(any(r["kind"] in ("Secret", "Ingress") for r in self.resources["rustfs"]))
+        config = self.resource("rustfs", "ConfigMap", "rustfs-bucket")["data"]
+        filename = "storage-noncurrent-versions.json"
+        self.assertEqual(json.loads(config[filename]), read_yaml("scripts/timeweb/" + filename))
+
+        public = self.resource("envoy-gateway", "Gateway", "core-platform-public")["spec"]
+        route = self.resource("rustfs", "HTTPRoute", "s3")["spec"]
+        self.assertEqual(route["parentRefs"], [{
+            "name": "core-platform-public", "namespace": "envoy-gateway-system", "sectionName": "s3-https",
+        }])
+        tls, = [item for item in public["listeners"] if item["name"] == "s3-https"]
+        self.assertEqual(route["hostnames"], [tls["hostname"]])
+        cert = self.resource("rustfs", "Certificate", "s3-panixida")["spec"]
+        self.assertEqual(cert["dnsNames"], route["hostnames"])
+        self.assertEqual(tls["tls"]["certificateRefs"], [{"name": cert["secretName"]}])
+        rule, = route["rules"]
+        self.assertEqual(rule["backendRefs"], [{"name": "rustfs-svc", "port": 9000}])
+        match, = rule["matches"]
+        self.assertEqual(match["path"]["type"], "RegularExpression")
+        self.assertRegex("/tactical-heroes-files/files/test", match["path"]["value"])
+        for path in ("/", "/rustfs/admin/v3/info", "/rustfs/console/", "/panixida-storage/key"):
+            self.assertNotRegex(path, match["path"]["value"])
 
     def test_private_issuer_resolution(self):
         service = self.resource("envoy-gateway", "Service", "core-platform-https")

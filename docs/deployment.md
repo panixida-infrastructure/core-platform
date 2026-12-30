@@ -127,7 +127,8 @@ forwarding or recursive DNS.
 For split DNS, apply the `dns` target and verify that
 `wg.contabo.panixida.ru` resolves publicly to node A. Set the client endpoint to
 `wg.contabo.panixida.ru:51821` **before** directing `vpn.contabo.panixida.ru`,
-`identity.contabo.panixida.ru` and `kargo.contabo.panixida.ru` to DNS server `10.78.0.1`. Keep all other
+`identity.contabo.panixida.ru`, `kargo.contabo.panixida.ru` and `rustfs.contabo.panixida.ru`
+to DNS server `10.78.0.1`. Keep all other
 lookups on the existing resolver. Existing and newly downloaded portal profiles
 use the original public endpoint until edited. Keep `AllowedIPs = 10.78.0.1/32`.
 
@@ -187,6 +188,17 @@ the first PVC. Check that Longhorn reports three schedulable nodes.
 
 Volumes are provisioned when a pod uses the claim. Deleting a claim retains the
 volume for manual recovery or cleanup. A local volume stays on its original node.
+
+### Contabo RustFS
+
+Apply the `dns` target for both certificates. Route only the [console](https://rustfs.contabo.panixida.ru)
+through the VPN. The public endpoint `https://s3.panixida.ru` accepts path-style
+requests for objects in the private `tactical-heroes-files` bucket. Sign URLs
+with this hostname. Keep the generated `rustfs-credentials` Secret for administration.
+
+The [RustFS application](../kubernetes/apps-contabo/rustfs.yaml) enables versioning,
+expires noncurrent versions after one day and aborts incomplete multipart uploads
+after one day. OpenTofu state and backups stay in external storage.
 
 ### Contabo PostgreSQL
 

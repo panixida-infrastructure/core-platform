@@ -92,8 +92,13 @@ def plan(directory, plan_file, expected):
     tofu(directory, "plan", "-input=false", "-lock-timeout=60s", f"-out={plan_file}")
     changes = json.loads(tofu(directory, "show", "-json", plan_file)).get("resource_changes", [])
     preserved = {}
-    gateways = set()
-    kargo = set()
+    names = {
+        "contabo_identity": "identity.contabo",
+        "contabo_kargo": "kargo.contabo",
+        "contabo_rustfs": "rustfs.contabo",
+        "contabo_s3": "s3",
+    }
+    gateways = {name: set() for name in names}
     for r in changes:
         if r["mode"] != "managed":
             continue
@@ -102,19 +107,16 @@ def plan(directory, plan_file, expected):
         if expected:
             if r["type"] == "twc_dns_rr" and r["name"] == "timeweb" and actions == ["no-op"]:
                 preserved[r["index"]] = r["change"]["before"]["id"]
-            elif (r["type"] == "twc_dns_rr" and r["name"] == "contabo_identity"
-                  and actions in (["create"], ["no-op"]) and r["change"]["after"]["name"] == "identity.contabo"):
-                gateways.add(r["index"])
-            elif (r["type"] == "twc_dns_rr" and r["name"] == "contabo_kargo"
-                  and actions in (["create"], ["no-op"]) and r["change"]["after"]["name"] == "kargo.contabo"):
-                kargo.add(r["index"])
+            elif (r["type"] == "twc_dns_rr" and r["name"] in names
+                  and actions in (["create"], ["no-op"]) and r["change"]["after"]["name"] == names[r["name"]]):
+                gateways[r["name"]].add(r["index"])
             elif (r["type"] == "twc_dns_rr" and r["name"] in {"contabo_vpn", "contabo_wg"}
                   and actions in (["create"], ["no-op"])
                   and r["change"]["after"]["name"] == r["name"].removeprefix("contabo_") + ".contabo"):
                 continue
             else:
                 raise SystemExit("Only new Contabo DNS records may change during handoff.")
-    if expected and (preserved != expected or gateways != {"a", "b"} or kargo != gateways):
+    if expected and (preserved != expected or any(nodes != {"a", "b"} for nodes in gateways.values())):
         raise SystemExit("Expected all existing record IDs and both Contabo gateway records.")
 
 
