@@ -111,6 +111,7 @@ metadata:
   namespace: envoy-gateway-system
 spec:
   type: ClusterIP
+  clusterIP: 10.106.84.59
   selector:
     gateway.envoyproxy.io/owning-gateway-name: core-platform
     gateway.envoyproxy.io/owning-gateway-namespace: envoy-gateway-system

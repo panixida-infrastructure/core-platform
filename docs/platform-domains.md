@@ -4,7 +4,9 @@ Timeweb and Contabo serve their own endpoints through Envoy Gateway.
 
 ```text
 identity.panixida.ru           Keycloak (Timeweb)
-identity.contabo.panixida.ru   Keycloak (Contabo test)
+identity.contabo.panixida.ru   Keycloak (Contabo VPN)
+vpn.contabo.panixida.ru        WireGuard Portal (Contabo VPN)
+wg.contabo.panixida.ru         WireGuard (public UDP 51821)
 secrets.panixida.ru            OpenBao
 grafana.panixida.ru            Grafana
 argocd.panixida.ru             Argo CD

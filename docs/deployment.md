@@ -42,8 +42,9 @@ Both use the same Envoy Gateway controller and separate ClusterIP Services.
 
 After Argo CD syncs, check both gateways with `kubectl -n envoy-gateway-system wait gateway/core-platform gateway/core-platform-public --for=condition=Programmed --timeout=5m`.
 Verify the public DaemonSet is ready on nodes a and b before running `Kubernetes Node Apply`
-to allow IPv4 TCP ports 80 and 443 on those nodes. Envoy terminates TLS for
-`identity.contabo.panixida.ru`. Production still uses `identity.panixida.ru` on Timeweb.
+to allow IPv4 TCP ports 80 and 443 on those nodes. Only the private Gateway
+terminates TLS for Keycloak and WireGuard Portal. Keep their public A records
+and the HTTP listener on port 80 for cert-manager HTTP-01 challenges.
 
 [cert-manager](../kubernetes/apps-contabo/cert-manager.yaml) uses the Gateway API CRDs
 installed by Envoy Gateway. During recovery, if the controller starts before those
@@ -61,6 +62,15 @@ The shared PostgreSQL 19 cluster hosts the [keycloak database](../kubernetes/app
 owned by `keycloak_user`. CloudNativePG generates a new password. After password or CA changes,
 sync the Keycloak application in Argo CD and restart the deployment in `identity`.
 Keep the certificate-based admin context for recovery.
+
+**Before merging the VPN cutover**, keep an SSH session open and run the reviewed
+`ansible/prepare-node.yml` with `--tags private-oidc` and the verified three-node
+inventory. Argo CD follows `main` immediately. The controllers and portal must
+resolve the unchanged OIDC issuer to the existing `core-platform-https` ClusterIP
+(`10.106.84.59`). On each controller verify the address with
+`getent ahostsv4 identity.contabo.panixida.ru` and fetch discovery and its
+`jwks_uri` over HTTPS. Stop if either fails. The single portal pod restarts
+during sync. Reverting the Git change restores the public routes.
 
 1. On `main`, run `OpenTofu Plan` then `OpenTofu Apply` with `dns` and
    `apply-dns`. Check both A records against nodes a and b.
@@ -102,19 +112,19 @@ If A fails the user VPN is unavailable. Keep the private admin context for recov
    afterwards. The reader uses the `kc-admin-api` client scope
    and the `realm-management/view-users` role. Setup verifies access to the group.
 3. Grant direct membership in `/vpn-users`. Reserve additional `/vpn-admins`
-   membership for trusted portal administrators. Sign in at
+   membership for trusted portal administrators. Use the recovery tunnel for
+   first access or issue the first device profile as a VPN administrator. Sign in at
    [VPN](https://vpn.contabo.panixida.ru) and create one peer per device.
    Keep `wireguard-credentials` with the encrypted PostgreSQL data during recovery.
 4. In a separate kubeconfig use `https://10.78.0.1:6443`, TLS server name
    `kubernetes.default.svc`, the cluster CA and the OIDC user above. Check
    `kubectl auth whoami`. The TCP relay preserves API authentication and RBAC.
 
-Only authorized peers can reach DNS (UDP/TCP 53), private HTTPS (TCP 443) and the
-Kubernetes API (TCP 6443) on `10.78.0.1`. The private Gateway terminates TLS for
-the same two hostnames and routes as the public Gateway. The tunnel provides no
-general forwarding or recursive DNS.
+Authorized peers can reach DNS (UDP/TCP 53), private HTTPS (TCP 443) and the
+Kubernetes API (TCP 6443) on `10.78.0.1`. The tunnel provides no general
+forwarding or recursive DNS.
 
-To opt in to split DNS, apply the `dns` target and verify that
+For split DNS, apply the `dns` target and verify that
 `wg.contabo.panixida.ru` resolves publicly to node A. Set the client endpoint to
 `wg.contabo.panixida.ru:51821` **before** directing only `vpn.contabo.panixida.ru`
 and `identity.contabo.panixida.ru` to DNS server `10.78.0.1`. Keep all other
@@ -122,14 +132,32 @@ lookups on the existing resolver. Existing and newly downloaded portal profiles
 use the original public endpoint until edited. Keep `AllowedIPs = 10.78.0.1/32`.
 
 Check both names with `dig @10.78.0.1` and `dig +tcp @10.78.0.1`, then open the
-portal and sign in. Verify both names still work outside the VPN. To roll back,
-remove the two DNS overrides before restoring the old endpoint.
+portal and sign in. From outside the VPN check both public nodes with the
+original SNI and Host. Neither `/app/` nor the realm discovery document should
+be reachable. Check both certificates remain Ready.
 
 Disable a test account in Keycloak or remove its VPN membership. Check that all
 its peers disappear, its tunnel stops passing traffic and another user's access
 survives. The controller polls every 20 seconds. On failed checks, firewall grants
 expire within 60 seconds of the last successful snapshot. Restoring membership
 requires a portal administrator to re-enable the account and issue fresh keys.
+
+#### Recovery without a working user VPN
+
+SSH to a healthy controller with its verified host key. Use `sudo k0s kubectl`
+for certificate-based administration even if Keycloak or the portal is down.
+If direct SSH fails, use another verified controller as a jump host.
+
+For a lost device, forward the private Gateway from a trusted workstation.
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:443:10.106.84.59:443 ubuntu@"$CONTROLLER"
+```
+
+Temporarily map both web names to `127.0.0.1` locally and bypass browser proxies
+for them. Use the original HTTPS URLs and Keycloak sign-in to revoke the lost
+peer and issue a replacement. Remove both mappings and stop SSH after testing
+the new peer. Keep the WireGuard endpoint on public DNS throughout.
 
 ### Contabo storage
 
