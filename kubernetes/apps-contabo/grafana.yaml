@@ -1,0 +1,51 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: grafana
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/apps-contabo/grafana
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/charts/bootstrap-credentials
+      helm:
+        releaseName: grafana
+        valuesObject:
+          database: grafana
+          keys: [oidc, security]
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/charts/core-platform-workloads
+      helm:
+        valuesObject:
+          keycloak: {enabled: false}
+          openbao: {enabled: false}
+          sonarqube: {enabled: false}
+          observability: {enabled: false}
+          grafana:
+            enabled: false
+            clusterProvisioning: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m

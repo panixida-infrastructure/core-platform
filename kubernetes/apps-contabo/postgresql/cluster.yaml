@@ -9,6 +9,10 @@ spec:
   imageName: ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie
   instances: 3
   enableSuperuserAccess: false
+  monitoring:
+    customQueriesConfigMap:
+      - name: grafana-postgres-metrics
+        key: queries
   affinity:
     enablePodAntiAffinity: true
     topologyKey: kubernetes.io/hostname
@@ -36,6 +40,8 @@ spec:
       max_slot_wal_keep_size: 4GB
     pg_hba:
       - hostnossl all all all reject
+      - hostssl grafana grafana_user all scram-sha-256
+      - host all grafana_user all reject
       - hostssl sonar sonar_user all scram-sha-256
       - host all sonar_user all reject
       - hostssl telegram_alert_gateway telegram_alert_gateway all scram-sha-256

@@ -7,6 +7,7 @@ resources:
   - cloudnative-pg.yaml
   - envoy-gateway.yaml
   - external-secrets.yaml
+  - grafana.yaml
   - kargo.yaml
   - keycloak.yaml
   - knative-serving.yaml

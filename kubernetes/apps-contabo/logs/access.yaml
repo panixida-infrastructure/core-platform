@@ -18,5 +18,8 @@ spec:
             matchLabels:
               app.kubernetes.io/name: telegram-alert-gateway
               app.kubernetes.io/component: api
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
       ports:
         - port: 9428

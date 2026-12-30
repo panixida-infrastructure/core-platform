@@ -207,7 +207,8 @@ class ContaboApps(unittest.TestCase):
         private = self.resource("envoy-gateway", "Gateway", "core-platform")["spec"]
         for owner, section in (("keycloak", "identity-https"), (app, "vpn-https"),
                                ("kargo", "kargo-https"), ("rustfs", "rustfs-https"),
-                               ("openbao", "openbao-https"), ("sonarqube", "sonarqube-https")):
+                               ("openbao", "openbao-https"), ("sonarqube", "sonarqube-https"),
+                               ("grafana", "grafana-https")):
             route = self.resource(owner, "HTTPRoute", owner)["spec"]
             host, = route["hostnames"]
             self.assertIn(host, config["data"]["Corefile"].split())
@@ -245,6 +246,29 @@ class ContaboApps(unittest.TestCase):
                 "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": ns}},
                 "podSelector": {"matchLabels": {"gateway.envoyproxy.io/owning-gateway-name": "core-platform"}},
             }])
+
+    def test_grafana(self):
+        server, = self.resource("grafana", "Deployment", "grafana")["spec"]["template"]["spec"]["containers"]
+        env = {entry["name"]: entry.get("value") for entry in server["env"]}
+        self.assertEqual(env["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT"], "true")
+        self.assertEqual(env["GF_AUTH_BASIC_ENABLED"], "false")
+        self.assertEqual(env["GF_AUTH_ANONYMOUS_ENABLED"], "false")
+        self.assertEqual(env["GF_DATABASE_SSL_MODE"], "verify-full")
+        sources = self.resource("grafana", "ConfigMap", "grafana-datasources")["data"]["datasources.yml"]
+        stores = {s["uid"]: s for s in yaml.safe_load(sources)["datasources"]}
+        self.assertEqual(set(stores), {"victoriametrics", "victorialogs", "victoriatraces", "alertmanager"})
+        for name in ("victoriametrics", "victorialogs", "victoriatraces"):
+            self.assertTrue(stores[name]["url"].startswith("https://"))
+            self.assertTrue(stores[name]["jsonData"]["tlsAuthWithCACert"])
+            for key in ("basicAuthPassword", "tlsCACert"):
+                self.assertIn(stores[name]["secureJsonData"][key].removeprefix("$"), env)
+        dashboards = self.resource("grafana", "ConfigMap", "grafana-dashboards")["data"]
+        self.assertGreaterEqual(len(dashboards), 9)
+        for raw in dashboards.values():
+            self.assertTrue(json.loads(raw)["panels"])
+            self.assertNotIn("timeweb-", raw.lower())
+        self.assertIn("cnpg_collector_up", dashboards["postgresql-managed.json"])
+        self.assertIn("redis_up", dashboards["valkey-managed.json"])
 
     def test_rustfs(self):
         stateful = self.resource("rustfs", "StatefulSet", "rustfs")["spec"]

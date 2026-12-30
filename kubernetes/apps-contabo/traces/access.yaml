@@ -53,5 +53,8 @@ spec:
             matchLabels:
               app.kubernetes.io/instance: traces
               app.kubernetes.io/name: otel-ingest
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
       ports:
         - port: 10428

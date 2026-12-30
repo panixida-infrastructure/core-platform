@@ -1,4 +1,11 @@
 mode: deployment
+hostAliases:
+  - ip: 10.106.84.59
+    hostnames:
+      - identity.contabo.panixida.ru
+      - grafana.contabo.panixida.ru
+      - sonar.contabo.panixida.ru
+      - vpn.contabo.panixida.ru
 nameOverride: otel-collector
 fullnameOverride: otel-collector
 replicaCount: 1
@@ -19,6 +26,8 @@ clusterRole:
       verbs: ["get", "list", "watch"]
     - apiGroups: [""]
       resources: ["nodes/metrics"]
+      verbs: ["get"]
+    - nonResourceURLs: ["/metrics"]
       verbs: ["get"]
 podSecurityContext:
   runAsNonRoot: true
@@ -67,6 +76,19 @@ alternateConfig:
         username: collector
         password: ${env:VM_PASSWORD}
   receivers:
+    httpcheck/platform:
+      collection_interval: 30s
+      metrics:
+        httpcheck.tls.cert_remaining:
+          enabled: true
+      targets:
+        - method: GET
+          disable_keep_alives: true
+          endpoints:
+            - https://grafana.contabo.panixida.ru/api/health
+            - https://identity.contabo.panixida.ru/realms/panixida/.well-known/openid-configuration
+            - https://sonar.contabo.panixida.ru/api/system/status
+            - https://vpn.contabo.panixida.ru/app/
     prometheus/kubernetes:
       config:
         global:
@@ -110,6 +132,49 @@ alternateConfig:
           - job_name: kube-state-metrics
             static_configs:
               - targets: [kube-state-metrics.observability.svc.cluster.local:8080]
+          - job_name: kubernetes-apiserver
+            scheme: https
+            authorization:
+              credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+            tls_config:
+              ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+              server_name: kubernetes.default.svc
+            kubernetes_sd_configs:
+              - role: node
+            relabel_configs:
+              - source_labels: [__meta_kubernetes_node_labelpresent_node_role_kubernetes_io_control_plane]
+                regex: 'true'
+                action: keep
+              - source_labels: [__meta_kubernetes_node_address_InternalIP]
+                target_label: __address__
+                replacement: "$$1:6443"
+              - source_labels: [__meta_kubernetes_node_name]
+                target_label: instance
+            metric_relabel_configs:
+              - source_labels: [__name__]
+                regex: 'process_(cpu_seconds_total|resident_memory_bytes|start_time_seconds)|apiserver_(request_total|current_inflight_requests|request_duration_seconds_bucket|storage_objects|resource_objects)'
+                action: keep
+          - job_name: cloudnativepg
+            kubernetes_sd_configs:
+              - role: pod
+                namespaces:
+                  names: [postgresql]
+            relabel_configs:
+              - source_labels: [__meta_kubernetes_pod_label_cnpg_io_cluster, __meta_kubernetes_pod_container_port_number, __meta_kubernetes_pod_phase]
+                regex: 'postgres;9187;Running'
+                action: keep
+              - source_labels: [__meta_kubernetes_pod_name]
+                target_label: instance
+              - source_labels: [__meta_kubernetes_pod_label_cnpg_io_instanceRole]
+                target_label: postgres_role
+          - job_name: valkey
+            static_configs:
+              - targets: [valkey-exporter.valkey.svc:9121]
+                labels:
+                  instance: valkey-0
+              - targets: [valkey-exporter.valkey.svc:9122]
+                labels:
+                  instance: valkey-1
           - job_name: alertmanager
             static_configs:
               - targets: [alertmanager.observability.svc.cluster.local:9093]
@@ -160,6 +225,6 @@ alternateConfig:
                   port: 8888
     pipelines:
       metrics:
-        receivers: [prometheus/kubernetes]
+        receivers: [prometheus/kubernetes, httpcheck/platform]
         processors: [memory_limiter, resource/core-platform]
         exporters: [otlp_http/victoriametrics]

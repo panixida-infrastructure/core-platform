@@ -200,6 +200,20 @@ the first PVC. Check that Longhorn reports three schedulable nodes.
 Volumes are provisioned when a pod uses the claim. Deleting a claim retains the
 volume for manual recovery or cleanup. A local volume stays on its original node.
 
+### Contabo Grafana
+
+[Grafana](https://grafana.contabo.panixida.ru) uses the private gateway, the restored
+`grafana` database and the shared dashboard definitions. The collector scrapes
+CloudNativePG, both Valkey instances and each Kubernetes API server.
+
+Before the first start, verify the restored account against Keycloak, remap its
+OAuth subject and revoke copied sessions in Contabo. Retire the old datasource
+credentials before provisioning with the new encryption key. Leave Timeweb intact.
+After the credential bootstrap, run `python scripts/kubernetes/configure-grafana.py`
+with the private admin context. Assign `grafana-admins` or `grafana-viewers`
+explicitly and remove temporary Keycloak access. Verify all four data sources
+and the links between logs and traces through the VPN.
+
 ### Contabo SonarQube
 
 Argo CD deploys the single Community Build server in `quality` against the

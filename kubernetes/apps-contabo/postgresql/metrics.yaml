@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-postgres-metrics
+  namespace: postgresql
+  labels:
+    cnpg.io/reload: "true"
+data:
+  queries: |
+    locks:
+      query: |
+        SELECT d.datname, l.mode, count(*) AS count
+        FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_database d ON d.oid = l.database
+        GROUP BY d.datname, l.mode
+      metrics:
+        - datname:
+            usage: LABEL
+            description: Database name
+        - mode:
+            usage: LABEL
+            description: Lock mode
+        - count:
+            usage: GAUGE
+            description: Locks by mode
+    session:
+      query: |
+        SELECT datname, active_time / 1000 AS active_seconds
+        FROM pg_catalog.pg_stat_database
+        WHERE datname IS NOT NULL
+      metrics:
+        - datname:
+            usage: LABEL
+            description: Database name
+        - active_seconds:
+            usage: COUNTER
+            description: Total time executing SQL statements in seconds

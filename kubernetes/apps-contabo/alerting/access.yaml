@@ -34,5 +34,8 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: vmalert
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
       ports:
         - port: 9093
