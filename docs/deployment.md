@@ -114,6 +114,23 @@ restart, configure the existing seal on all servers, allow peer traffic on
 8200/8201, enable TLS `retry_join` and remove `uninitcode=204`. Verify three Raft
 voters before admitting clients.
 
+### Contabo metrics
+
+The [metrics application](../kubernetes/apps-contabo/metrics.yaml) collects kubelet,
+cAdvisor, node-exporter, kube-state-metrics and Collector metrics every 30 seconds.
+VictoriaMetrics retains 30 days on a 20 GiB `longhorn-standard` volume.
+Node Exporter uses the host network to read interface counters. It listens on
+the node's WireGuard address and requires the Collector's client certificate.
+The first sync creates `observability/victoriametrics-credentials`. Subsequent
+syncs preserve it. cert-manager issues the internal TLS certificate.
+
+Check `kubectl -n observability get pods,pvc,certificate -o wide`. After two
+scrape intervals, query `count by (service_name) (up == 1)` in VMUI through
+`kubectl -n observability port-forward svc/victoriametrics 8428:8428`.
+Use `https://127.0.0.1:8428/vmui/` with the CA from `victoriametrics-tls` and
+user `collector`. Expect three targets each for `kubernetes-nodes`,
+`kubernetes-cadvisor` and `linux-node-exporter`, plus one for `kube-state-metrics`.
+
 ## OpenTofu
 
 Choose the same `target` in `OpenTofu Plan` and `OpenTofu Apply`. The default
