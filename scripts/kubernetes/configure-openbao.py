@@ -104,16 +104,30 @@ def configure_auth(write, client_secret):
     })
 
 
+def enable_token_review(roles):
+    if roles != ["contabo-observability"]:
+        raise SystemExit("Review restored Kubernetes auth roles before granting TokenReview.")
+    kubectl("apply", "--server-side", "--field-manager=openbao-setup", "-f", "-", data=json.dumps({
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "ClusterRoleBinding",
+        "metadata": {"name": "openbao-token-review"},
+        "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole",
+                    "name": "openbao-token-review"},
+        "subjects": [{"kind": "ServiceAccount", "name": "openbao", "namespace": "secrets"}],
+    }))
+
+
 if __name__ == "__main__":
     publish_ca()
     with admin_session("secrets") as (_, api):
         secret = configure(api)
     token = getpass("OpenBao operator token: ")
 
-    def write(path, body):
-        kubectl("-n", "secrets", "exec", "-i", "openbao-0", "--", "sh", "-ec",
-                'IFS= read -r BAO_TOKEN; export BAO_TOKEN; exec bao write "$1" -', "sh", path,
-                data=token + "\n" + json.dumps(body))
+    def operator(*args, body=None):
+        return kubectl("-n", "secrets", "exec", "-i", "openbao-0", "--", "sh", "-ec",
+                       'IFS= read -r BAO_TOKEN; export BAO_TOKEN; exec bao "$@"', "sh", *args,
+                       data=token + "\n" + (json.dumps(body) if body is not None else ""))
 
-    configure_auth(write, secret)
+    configure_auth(lambda path, body: operator("write", path, "-", body=body), secret)
+    enable_token_review(json.loads(operator("list", "-format=json", "auth/kubernetes/role")))
     print("OpenBao authentication ready. Remove the temporary master service client.")

@@ -25,6 +25,16 @@ class OpenBaoClient(unittest.TestCase):
         with self.assertRaises(SystemExit):
             bao["configure"](Mock(side_effect=[found, found, client]))
 
+    def test_withholds_token_review_until_restored_roles_are_retired(self):
+        grant = bao["enable_token_review"]
+        with patch.dict(grant.__globals__, {"kubectl": Mock()}) as env:
+            for roles in ([], ["observability"], ["contabo-observability", "observability"]):
+                with self.assertRaises(SystemExit):
+                    grant(roles)
+            env["kubectl"].assert_not_called()
+            grant(["contabo-observability"])
+            env["kubectl"].assert_called_once()
+
     def test_separates_human_and_workload_access(self):
         writes = {}
         bao["configure_auth"](writes.__setitem__, "test")

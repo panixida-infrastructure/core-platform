@@ -120,6 +120,9 @@ If A fails the user VPN is unavailable. Keep the private admin context for recov
    `kubernetes.default.svc`, the cluster CA and the OIDC user above. Check
    `kubectl auth whoami`. The TCP relay preserves API authentication and RBAC.
 
+Argo CD prunes old generated portal ConfigMaps after a healthy rollout.
+Other portal resources stay protected from automatic pruning.
+
 Authorized peers can reach DNS (UDP/TCP 53), private HTTPS (TCP 443) and the
 Kubernetes API (TCP 6443) on `10.78.0.1`. The tunnel provides no general
 forwarding or recursive DNS.
@@ -250,7 +253,8 @@ For a restored installation, retire old Kubernetes auth roles before allowing
 TokenReview. With the Contabo admin context and a temporary Keycloak service
 client, run [configure-openbao.py](../scripts/kubernetes/configure-openbao.py).
 It publishes the public OpenBao CA to the Gateway backend and SecretStore,
-registers the OIDC client and configures the existing auth mounts. Remove the
+registers the OIDC client and configures the existing auth mounts. It grants
+TokenReview only after verifying the Kubernetes role list. Remove the
 temporary client. Repeat CA publication when rotating the CA.
 
 The [External Secrets operator](../kubernetes/apps-contabo/external-secrets.yaml)

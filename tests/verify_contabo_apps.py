@@ -106,6 +106,20 @@ class ContaboApps(unittest.TestCase):
         self.assertCountEqual([(p["hostPort"], p["containerPort"], p["protocol"]) for p in container["ports"]],
                               [(80, 10080, "TCP"), (443, 10443, "TCP")])
 
+    def test_portal_prunes_only_retired_config_maps(self):
+        app = "wireguard-portal"
+        sync = self.apps[app]["spec"]["syncPolicy"]
+        self.assertTrue(sync["automated"]["prune"])
+        self.assertIn("PruneLast=true", sync["syncOptions"])
+        for item in self.resources[app]:
+            meta = item["metadata"]
+            annotations = meta.get("annotations", {})
+            if "argocd.argoproj.io/hook" in annotations:
+                continue
+            generated = item["kind"] == "ConfigMap" and meta["name"].startswith("wireguard-portal-")
+            options = annotations.get("argocd.argoproj.io/sync-options", "").split(",")
+            self.assertEqual("Prune=false" in options, not generated, meta["name"])
+
     def test_user_vpn_gateway(self):
         ns = "envoy-gateway-system"
         app = "wireguard-portal"
@@ -150,7 +164,7 @@ class ContaboApps(unittest.TestCase):
             self.assertEqual(allowed["from"], "Selector")
             namespace = self.resource(owner, "HTTPRoute", owner)["metadata"]["namespace"]
             self.assertEqual(allowed["selector"]["matchLabels"]["kubernetes.io/metadata.name"], namespace)
-            cert, = [r for r in self.resources[owner] if r["kind"] == "Certificate" and host in r["spec"]["dnsNames"]]
+            cert, = [r for r in self.resources[owner] if r["kind"] == "Certificate" and host in r["spec"].get("dnsNames", [])]
             self.assertEqual(tls["tls"]["certificateRefs"], [{"name": cert["spec"]["secretName"]}])
             self.assertEqual(cert["spec"]["issuerRef"]["name"], "letsencrypt-production")
 
