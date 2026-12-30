@@ -104,8 +104,9 @@ def plan(directory, plan_file, expected):
             elif (r["type"] == "twc_dns_rr" and r["name"] == "contabo_identity"
                   and actions in (["create"], ["no-op"]) and r["change"]["after"]["name"] == "identity.contabo"):
                 gateways.add(r["index"])
-            elif (r["type"] == "twc_dns_rr" and r["name"] == "contabo_vpn"
-                  and actions in (["create"], ["no-op"]) and r["change"]["after"]["name"] == "vpn.contabo"):
+            elif (r["type"] == "twc_dns_rr" and r["name"] in {"contabo_vpn", "contabo_wg"}
+                  and actions in (["create"], ["no-op"])
+                  and r["change"]["after"]["name"] == r["name"].removeprefix("contabo_") + ".contabo"):
                 continue
             else:
                 raise SystemExit("Only new Contabo DNS records may change during handoff.")

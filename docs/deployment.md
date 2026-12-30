@@ -108,7 +108,22 @@ If A fails the user VPN is unavailable. Keep the private admin context for recov
 4. In a separate kubeconfig use `https://10.78.0.1:6443`, TLS server name
    `kubernetes.default.svc`, the cluster CA and the OIDC user above. Check
    `kubectl auth whoami`. The TCP relay preserves API authentication and RBAC.
-   No other client traffic is forwarded.
+
+Only authorized peers can reach DNS (UDP/TCP 53), private HTTPS (TCP 443) and the
+Kubernetes API (TCP 6443) on `10.78.0.1`. The private Gateway terminates TLS for
+the same two hostnames and routes as the public Gateway. The tunnel provides no
+general forwarding or recursive DNS.
+
+To opt in to split DNS, apply the `dns` target and verify that
+`wg.contabo.panixida.ru` resolves publicly to node A. Set the client endpoint to
+`wg.contabo.panixida.ru:51821` **before** directing only `vpn.contabo.panixida.ru`
+and `identity.contabo.panixida.ru` to DNS server `10.78.0.1`. Keep all other
+lookups on the existing resolver. Existing and newly downloaded portal profiles
+use the original public endpoint until edited. Keep `AllowedIPs = 10.78.0.1/32`.
+
+Check both names with `dig @10.78.0.1` and `dig +tcp @10.78.0.1`, then open the
+portal and sign in. Verify both names still work outside the VPN. To roll back,
+remove the two DNS overrides before restoring the old endpoint.
 
 Disable a test account in Keycloak or remove its VPN membership. Check that all
 its peers disappear, its tunnel stops passing traffic and another user's access

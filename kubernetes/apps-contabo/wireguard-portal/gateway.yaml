@@ -21,6 +21,9 @@ spec:
     - name: core-platform-public
       namespace: envoy-gateway-system
       sectionName: vpn-https
+    - name: core-platform
+      namespace: envoy-gateway-system
+      sectionName: vpn-https
   hostnames:
     - vpn.contabo.panixida.ru
   rules:
