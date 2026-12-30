@@ -304,6 +304,22 @@ all three PVCs. Never run `bao operator init` on the target.
 For rollback before client writes, stop Contabo via Git, wait for zero pods
 and resume Timeweb against its original database. Never run both copies at once.
 
+### Telegram Alert Gateway cutover
+
+Both clusters use the [same Kargo release](../kubernetes/kargo/telegram-alert-gateway).
+Timeweb scales the gateway to zero and suspends auto-promotion. Contabo uses
+the restored database, local VictoriaLogs over TLS and direct Telegram delivery.
+Until the new Alertmanager is connected, Timeweb metric alerts lose this receiver.
+
+Once the old pods are gone and the new Kargo namespace exists, use a private
+Contabo admin context as the current context and run
+`python scripts/kubernetes/configure-openbao.py --telegram-from-timeweb <timeweb-context>`.
+The command checks the stopped sender, inactive promotions and the restored
+queue before granting the two OpenBao roles. It prompts for the operator token.
+Check both SecretStores and all five ExternalSecrets, the migration, readiness
+and the Kargo stage. Never enable both senders or both promotion policies together.
+For rollback, stop Contabo and reconcile queued deliveries before resuming Timeweb.
+
 ### Contabo metrics
 
 The [metrics application](../kubernetes/apps-contabo/metrics.yaml) collects kubelet,

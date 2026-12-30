@@ -14,5 +14,9 @@ spec:
             matchLabels:
               app.kubernetes.io/instance: logs
               app.kubernetes.io/name: otel-logs
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: telegram-alert-gateway
+              app.kubernetes.io/component: api
       ports:
         - port: 9428

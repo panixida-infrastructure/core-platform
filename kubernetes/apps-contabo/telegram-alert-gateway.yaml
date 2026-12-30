@@ -1,0 +1,50 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: telegram-alert-gateway-production
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "4"
+    kargo.akuity.io/authorized-stage: telegram-alert-gateway:production
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/apps-contabo/telegram-alert-gateway
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/charts/bootstrap-credentials
+      helm:
+        releaseName: telegram-alert-gateway
+        valuesObject:
+          database: telegram-alert-gateway
+          databaseOnly: true
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/charts/telegram-alert-gateway
+      helm:
+        releaseName: telegram-alert-gateway
+        valueFiles:
+          - $gateway/deploy/helm/telegram-alert-gateway/values-production.yaml
+          - $gateway/deploy/helm/telegram-alert-gateway/images-production.yaml
+    - repoURL: https://github.com/panixida-infrastructure/telegram-alert-gateway.git
+      targetRevision: main
+      ref: gateway
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+      - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m

@@ -17,6 +17,10 @@ spec:
       path: charts/application
       helm:
         releaseName: telegram-alert-gateway
+        valuesObject:
+          replicaCount: 0
+          migrations:
+            enabled: false
         valueFiles:
           - $values/deploy/helm/telegram-alert-gateway/values.yaml
           - $values/deploy/helm/telegram-alert-gateway/values-production.yaml

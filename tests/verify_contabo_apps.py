@@ -395,9 +395,95 @@ class ContaboApps(unittest.TestCase):
                 {"matchLabels": {"kubernetes.io/metadata.name": app}}]
         self.assertEqual(eso["ports"], [{"port": 8200, "protocol": "TCP"}])
         origin, = eso["from"]
-        self.assertEqual(origin["podSelector"]["matchLabels"], {
-            key: controller["metadata"]["labels"][key]
-            for key in ("app.kubernetes.io/name", "app.kubernetes.io/instance")})
+        self.assertEqual(origin["podSelector"]["matchLabels"], {"app.kubernetes.io/name": "external-secrets"})
+        releases, = origin["podSelector"]["matchExpressions"]
+        self.assertEqual(releases["key"], "app.kubernetes.io/instance")
+        self.assertEqual(releases["operator"], "In")
+        controllers = [r["spec"]["template"]["metadata"]["labels"]["app.kubernetes.io/instance"]
+                       for docs in self.resources.values() for r in docs if r["kind"] == "Deployment"
+                       and r["spec"]["template"]["metadata"]["labels"].get("app.kubernetes.io/name") == app]
+        self.assertCountEqual(releases["values"], controllers)
+
+    def test_telegram_release(self):
+        app, project = "telegram-alert-gateway-production", "telegram-alert-gateway"
+        kargo = project + "-kargo"
+        timeweb = render("kubectl", "kustomize", "kubernetes/apps")
+        old, = [r for r in timeweb if r["kind"] == "Application" and r["metadata"]["name"] == app]
+        old_values = old["spec"]["sources"][0]["helm"]["valuesObject"]
+        self.assertEqual(old_values["replicaCount"], 0)
+        self.assertFalse(old_values["migrations"]["enabled"])
+        config, = [r for r in timeweb if r["kind"] == "ProjectConfig" and r["metadata"]["name"] == project]
+        self.assertFalse(config["spec"]["promotionPolicies"][0]["autoPromotionEnabled"])
+        policy, = self.resource(kargo, "ProjectConfig", project)["spec"]["promotionPolicies"]
+        self.assertTrue(policy["autoPromotionEnabled"])
+        stage = self.resource(kargo, "Stage", policy["stageSelector"]["name"])
+        self.assertEqual(self.apps[app]["metadata"]["annotations"]["kargo.akuity.io/authorized-stage"],
+                         project + ":" + stage["metadata"]["name"])
+        task, = stage["spec"]["promotionTemplate"]["spec"]["steps"]
+        args = {v["name"]: v["value"] for v in task["vars"]}
+        self.assertEqual(args["argocdApp"], app)
+        sources = self.apps[app]["spec"]["sources"]
+        values, = [s for s in sources if s.get("ref") == "gateway"]
+        self.assertEqual((values["repoURL"], values["targetRevision"]), (args["gitRepo"], args["targetBranch"]))
+        chart, = [s for s in sources if s.get("helm", {}).get("valueFiles")]
+        self.assertIn("$gateway/" + args["valuesFile"], chart["helm"]["valueFiles"])
+        warehouse = self.resource(kargo, "Warehouse", stage["spec"]["requestedFreight"][0]["origin"]["name"])
+        images = {s["image"]["repoURL"] for s in warehouse["spec"]["subscriptions"]}
+        deployment = self.resource(app, "Deployment", project)
+        migration = self.resource(app, "Job", project + "-migrate")
+        self.assertLess(int(migration["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"]),
+                        int(deployment["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"]))
+        containers = [obj["spec"]["template"]["spec"]["containers"][0] for obj in (deployment, migration)]
+        self.assertEqual({c["image"].split(":")[0] for c in containers}, images)
+        self.assertEqual(len({c["image"].split(":")[1] for c in containers}), 1)
+        self.assertEqual(deployment["spec"]["strategy"]["type"], "Recreate")
+        self.assertEqual(deployment["spec"]["replicas"], 1)
+        self.assertNotIn("envFrom", containers[1])
+        role = self.resource(app, "DatabaseRole", project + "-user")
+        self.assertEqual(role["spec"]["name"], "telegram_alert_gateway")
+        for container in containers:
+            env = {e["name"]: e for e in container["env"]}
+            self.assertEqual(env["PGPASSWORD"]["valueFrom"]["secretKeyRef"]["name"], project + "-db")
+            connection = env["ConnectionStrings__PostgreSqlConnectionString"]["value"]
+            self.assertIn("Host=postgres-rw.postgresql.svc;", connection)
+            self.assertIn("SSL Mode=VerifyFull;Root Certificate=/etc/postgres/ca.crt", connection)
+        runtime = {e["name"]: e.get("value") for e in containers[0]["env"]}
+        self.assertEqual(runtime["Telegram__ProxyUrl"], "")
+        self.assertEqual(runtime["VictoriaLogs__Endpoint"], "https://victorialogs.observability.svc.cluster.local:9428")
+        self.assertFalse(any(d["kind"] in ("Ingress", "HTTPRoute", "Secret") for d in self.resources[app]))
+
+    def test_telegram_secret_isolation(self):
+        name = "telegram-alert-gateway"
+        for suffix, namespace, issuer, controller in [
+            ("-production", "observability", "contabo-telegram-gateway", "external-secrets"),
+            ("-kargo", name, "contabo-telegram-kargo", "telegram-kargo-external-secrets"),
+        ]:
+            app = name + suffix
+            store = self.resource(app, "SecretStore", name)
+            self.assertEqual(store["metadata"]["namespace"], namespace)
+            provider = store["spec"]["provider"]["vault"]
+            self.assertEqual(provider["server"], "https://openbao.secrets.svc.cluster.local:8200")
+            self.assertEqual(provider["caProvider"]["name"], "openbao-trust")
+            auth = provider["auth"]["kubernetes"]
+            self.assertEqual(auth["role"], issuer)
+            self.assertEqual(auth["serviceAccountRef"]["audiences"], ["openbao"])
+            role = self.resource(app, "Role", name + "-token")
+            self.assertEqual(role["rules"][0]["resourceNames"], [auth["serviceAccountRef"]["name"]])
+            binding = self.resource(app, "RoleBinding", name + "-token")
+            self.assertEqual(binding["subjects"][0]["name"], controller)
+            if suffix == "-kargo":
+                pod = self.resource(app, "Deployment", controller)["spec"]["template"]["spec"]
+                self.assertEqual(pod["serviceAccountName"], controller)
+                self.assertIn("--controller-class=" + store["spec"]["controller"], pod["containers"][0]["args"])
+                self.assertIn("--namespace=" + namespace, pod["containers"][0]["args"])
+            for r in self.resources[app]:
+                if r["kind"] == "ExternalSecret":
+                    self.assertEqual(r["metadata"]["namespace"], namespace)
+                    self.assertEqual(r["spec"]["secretStoreRef"]["name"], name)
+        secret = self.resource(name + "-production", "ExternalSecret", name + "-env")
+        self.assertEqual({v["remoteRef"]["property"] for v in secret["spec"]["data"]},
+                         {"Telegram__BotToken", "Webhook__Token"})
+        self.assertNotIn("dataFrom", secret["spec"])
 
     def test_keycloak_database(self):
         cluster = self.resource("postgresql", "Cluster", "postgres")["metadata"]

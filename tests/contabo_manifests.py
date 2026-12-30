@@ -1,8 +1,11 @@
 """Render the GitOps sources declared by the Contabo root."""
 
 import json
-from pathlib import Path
+import re
 import subprocess
+from contextlib import ExitStack
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import jsonschema
 import kubernetes_validate
@@ -51,7 +54,9 @@ def render_helm(source, name, namespace, version, refs):
     for file in helm.get("valueFiles", []):
         if file.startswith("$"):
             ref, path = file[1:].split("/", 1)
-            flags.extend(["-f", local_path(refs[ref] / path)])
+            values_path = local_path(refs[ref] / path)
+            values_path.relative_to(refs[ref])
+            flags.extend(["-f", values_path])
         elif "chart" not in source:
             flags.extend(["-f", local_path(chart / file)])
         else:
@@ -78,6 +83,23 @@ def render_source(source, name, namespace, version, refs):
 
 
 def render_application(app, root, version):
+    with ExitStack() as stack:
+        return render_sources(app, root, version, stack)
+
+
+def values_checkout(source, stack):
+    repo = source["repoURL"]
+    if (not re.fullmatch(r"https://github\.com/panixida-infrastructure/[a-z0-9-]+\.git", repo)
+            or source["targetRevision"] != "main" or source.keys() != {"repoURL", "targetRevision", "ref"}):
+        raise ValueError("Only public, values-only platform refs from main are supported")
+    directory = Path(stack.enter_context(TemporaryDirectory(dir=Path.cwd())))
+    subprocess.run(["git", "clone", "--quiet", "--depth=1", "--branch=main", "--sparse", repo, directory],
+                   check=True, timeout=90)
+    subprocess.run(["git", "-C", directory, "sparse-checkout", "set", "deploy/helm"], check=True, timeout=90)
+    return directory
+
+
+def render_sources(app, root, version, stack):
     name, spec = app["metadata"]["name"], app["spec"]
     if app["kind"] == "Chart" and app["apiVersion"] == "helm.k0sproject.io/v1beta1":
         source = {
@@ -95,7 +117,10 @@ def render_application(app, root, version):
     for source in sources:
         if "chart" not in source:
             if (source["repoURL"], source["targetRevision"]) != (root["repoURL"], root["targetRevision"]):
-                raise ValueError(f"{name}: only Git sources from the root checkout can be rendered")
+                if "ref" not in source or "path" in source:
+                    raise ValueError(f"{name}: external Git sources must be values-only")
+                refs[source["ref"]] = values_checkout(source, stack)
+                continue
             if "ref" in source:
                 refs[source["ref"]] = Path.cwd()
 

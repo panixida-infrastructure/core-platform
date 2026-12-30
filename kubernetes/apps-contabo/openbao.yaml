@@ -66,7 +66,10 @@ spec:
                       podSelector:
                         matchLabels:
                           app.kubernetes.io/name: external-secrets
-                          app.kubernetes.io/instance: external-secrets
+                        matchExpressions:
+                          - key: app.kubernetes.io/instance
+                            operator: In
+                            values: [external-secrets, telegram-kargo]
                   ports:
                     - port: 8200
                       protocol: TCP

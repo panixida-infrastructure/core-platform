@@ -1,4 +1,5 @@
 from copy import deepcopy
+import json
 from pathlib import Path
 import runpy
 import sys
@@ -34,6 +35,55 @@ class OpenBaoClient(unittest.TestCase):
             env["kubectl"].assert_not_called()
             grant(["contabo-observability"])
             env["kubectl"].assert_called_once()
+
+    def test_gateway_rejects_overlapping_workers_and_promotions(self):
+        verify = bao["verify_timeweb_stopped"]
+        responses = [
+            {"metadata": {"name": "core-platform"}},
+            {"metadata": {"generation": 3}, "status": {"observedGeneration": 3},
+             "spec": {"replicas": 0, "selector": {"matchLabels": {"app": "gateway"}}}},
+            {"items": []}, {"spec": {"promotionPolicies": [{"autoPromotionEnabled": False}]}},
+            {"items": [{"status": {"phase": "Succeeded"}}]},
+        ]
+        for invalid in ("replicas", "old-generation", "pod", "auto", "active", None):
+            values = deepcopy(responses)
+            if invalid == "replicas":
+                values[1]["spec"]["replicas"] = 1
+            elif invalid == "old-generation":
+                values[1]["status"]["observedGeneration"] = 2
+            elif invalid == "pod":
+                values[2]["items"] = [{}]
+            elif invalid == "auto":
+                values[3]["spec"]["promotionPolicies"][0]["autoPromotionEnabled"] = True
+            elif invalid == "active":
+                values[4]["items"][0]["status"]["phase"] = "Running"
+            get = Mock(side_effect=[json.dumps(v) for v in values])
+            with self.subTest(invalid=invalid), patch.dict(verify.__globals__, {"kubectl": get}):
+                if invalid:
+                    with self.assertRaises(SystemExit):
+                        verify("timeweb")
+                else:
+                    verify("timeweb")
+                for call in get.call_args_list:
+                    self.assertEqual(call.args[:2], ("--context", "timeweb"))
+
+    def test_gateway_separates_registry_and_git_access(self):
+        writes = {}
+        bao["configure_gateway"](writes.__setitem__)
+        for suffix, namespace, path in [
+            ("gateway", "observability", "core-platform/telegram-alert-gateway"),
+            ("kargo", "telegram-alert-gateway", "core-platform/github"),
+        ]:
+            name = "contabo-telegram-" + suffix
+            role = writes["auth/kubernetes/role/" + name]
+            self.assertEqual(role["bound_service_account_namespaces"], [namespace])
+            self.assertEqual(role["bound_service_account_names"], ["telegram-alert-gateway-external-secrets"])
+            self.assertEqual(role["token_policies"], [name])
+            self.assertEqual(role["audience"], "openbao")
+            policy = writes["sys/policies/acl/" + name]["policy"]
+            self.assertEqual(policy.splitlines(), [
+                'path "secret/data/' + p + '" { capabilities = ["read"] }'
+                for p in (path, "applications/dotnet-template/registry")])
 
     def test_separates_human_and_workload_access(self):
         writes = {}
