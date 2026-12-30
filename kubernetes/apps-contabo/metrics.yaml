@@ -112,11 +112,12 @@ spec:
     namespace: observability
   syncPolicy:
     automated:
-      prune: false
+      prune: true
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
       - ServerSideApply=true
+      - PruneLast=true
     retry:
       limit: 5
       backoff:

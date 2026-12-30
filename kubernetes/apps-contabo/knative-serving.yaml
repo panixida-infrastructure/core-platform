@@ -27,10 +27,11 @@ spec:
         - /webhooks/0/rules
   syncPolicy:
     automated:
-      prune: false
+      prune: true
       selfHeal: true
     syncOptions:
       - ServerSideApply=true
+      - PruneLast=true
       - RespectIgnoreDifferences=true
     retry:
       limit: 5

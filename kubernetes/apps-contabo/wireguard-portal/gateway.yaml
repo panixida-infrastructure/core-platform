@@ -3,8 +3,6 @@ kind: Certificate
 metadata:
   name: vpn-contabo
   namespace: envoy-gateway-system
-  annotations:
-    argocd.argoproj.io/sync-options: Prune=false
 spec:
   secretName: vpn-contabo-tls
   issuerRef:
@@ -18,8 +16,6 @@ kind: HTTPRoute
 metadata:
   name: wireguard-portal
   namespace: wireguard-portal
-  annotations:
-    argocd.argoproj.io/sync-options: Prune=false
 spec:
   parentRefs:
     - name: core-platform
