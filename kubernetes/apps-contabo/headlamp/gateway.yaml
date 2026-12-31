@@ -56,6 +56,8 @@ kind: BackendTLSPolicy
 metadata:
   name: headlamp-knative
   namespace: envoy-gateway-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   targetRefs:
     - group: ""
