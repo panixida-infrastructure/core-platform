@@ -63,14 +63,14 @@ def configure(api):
         "id.token.claim": "true", "access.token.claim": "false",
     }))
     ensure_client(api, headlamp)
-    for name in ("argocd-admins", "argocd-viewers"):
+    for name, owner in (("argocd-admins", "argocd"), ("argocd-viewers", "argocd"), ("headlamp-viewers", "headlamp")):
         query = f"groups?search={name}&exact=true"
         groups = api(query)
         if not groups:
-            api("groups", "POST", {"name": name, "attributes": {"core-platform": ["argocd"]}})
+            api("groups", "POST", {"name": name, "attributes": {"core-platform": [owner]}})
             groups = api(query)
         group, = groups
-        if api("groups/" + group["id"]).get("attributes", {}).get("core-platform") != ["argocd"]:
+        if api("groups/" + group["id"]).get("attributes", {}).get("core-platform") != [owner]:
             raise SystemExit(f"Review ownership of Keycloak group {name}.")
     print("Argo CD and Headlamp clients verified in Keycloak.")
 

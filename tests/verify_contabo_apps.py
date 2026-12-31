@@ -56,7 +56,16 @@ class ContaboApps(unittest.TestCase):
         service = self.resource("argo-cd", "Service", "argo-cd-argocd-server")
         self.assertTrue(any(p["port"] == 80 for p in service["spec"]["ports"]))
         headlamp = self.resource("headlamp", "Deployment", "headlamp")
-        self.assertFalse(any(r["kind"] == "ClusterRoleBinding" for r in self.resources["headlamp"]))
+        bindings = [r for r in self.resources["headlamp"] if r["kind"] == "ClusterRoleBinding"]
+        self.assertEqual({r["roleRef"]["name"] for r in bindings}, {"view", "headlamp-cluster-view"})
+        for binding in bindings:
+            self.assertEqual([(s["kind"], s["name"]) for s in binding["subjects"]],
+                             [("Group", "keycloak:headlamp-viewers")])
+        role = self.resource("headlamp", "ClusterRole", "headlamp-cluster-view")
+        for rule in role["rules"]:
+            self.assertNotIn("secrets", rule["resources"])
+            self.assertNotIn("*", rule["resources"])
+            self.assertEqual(rule["verbs"], ["get", "list", "watch"])
         container, = headlamp["spec"]["template"]["spec"]["containers"]
         self.assertIn("-oidc-use-pkce=$(OIDC_USE_PKCE)", container["args"])
         self.assertIn({"name": "OIDC_USE_PKCE", "value": "true"}, container["env"])

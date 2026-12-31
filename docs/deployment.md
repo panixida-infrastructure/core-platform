@@ -206,7 +206,8 @@ Argo CD and Headlamp use the private gateway at argocd.contabo.panixida.ru and
 k8s.contabo.panixida.ru. Apply the DNS target and run
 `python scripts/kubernetes/configure-admin-ui.py` to register the Keycloak clients.
 Grant Argo CD access through `argocd-admins` or `argocd-viewers`. Headlamp uses
-the caller's Kubernetes RBAC and also accepts a short-lived Kubernetes token.
+the caller's Kubernetes RBAC. The `headlamp-viewers` group can inspect cluster
+resources. Headlamp also accepts a short-lived Kubernetes token.
 Local accounts remain available in Argo CD, Grafana, Kargo and WireGuard Portal.
 
 ### Contabo Grafana
@@ -370,8 +371,7 @@ cAdvisor, node-exporter, kube-state-metrics and Collector metrics every 30 secon
 VictoriaMetrics retains 30 days on a 20 GiB `longhorn-standard` volume.
 
 Gateway probes discover named HTTPS listeners on both Envoy gateways. They
-validate TLS and report availability and response time. The public S3 root may
-return AccessDenied without a signature. Certificate expiry comes from
+validate TLS and report availability and response time. The unsigned S3 object probe expects AccessDenied. Certificate expiry comes from
 cert-manager. Infrastructure release checks use the Contabo Kubernetes inventory
 and public upstream release sources.
 Node Exporter uses the host network to read interface counters. It listens on
