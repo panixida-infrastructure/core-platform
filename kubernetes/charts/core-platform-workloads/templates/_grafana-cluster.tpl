@@ -9,6 +9,9 @@
     {{- $json = $json | replace "timeweb-kubernetes-node" "linux-node-exporter" | replace "timeweb-kubernetes-apiserver" "kubernetes-apiserver" -}}
   {{- end -}}
   {{- $dashboard := mustFromJson $json -}}
+  {{- if eq $file "observability-pipeline.json" -}}
+    {{- $_ := include "core-platform.clusterPipelineDashboard" $dashboard -}}
+  {{- end -}}
   {{- $panels := list -}}
   {{- range $panel := $dashboard.panels -}}
     {{- $id := int $panel.id -}}
@@ -49,7 +52,23 @@
         {{- end -}}
       {{- end -}}
     {{- else if eq $file "valkey-managed.json" -}}
-      {{- if eq $id 29 -}}
+      {{- if eq $id 14 -}}
+        {{- $hits := `rate(redis_keyspace_hits_total{service_name="valkey"}[5m])` -}}
+        {{- $lookups := printf "(%s + rate(redis_keyspace_misses_total{service_name=\"valkey\"}[5m]))" $hits -}}
+        {{- $healthy := `(redis_up{service_name="valkey"} == 1)` -}}
+        {{- $ratio := printf "(100 * %s / (%s > 0) and on(service_instance_id) %s)" $hits $lookups $healthy -}}
+        {{- $idle := printf "(-1 + 0 * (%s == 0) and on(service_instance_id) %s)" $lookups $healthy -}}
+        {{- $missing := `(-2 + 0 * up{service_name="valkey"})` -}}
+        {{- $expr := printf "%s or on(service_instance_id) %s or on(service_instance_id) %s or on() vector(-2)" $ratio $idle $missing -}}
+        {{- $mapping := dict "type" "value" "options" (dict "-1" (dict "text" "No cache lookups" "color" "gray") "-2" (dict "text" "Metrics unavailable" "color" "orange")) -}}
+        {{- $_ := set $panel "type" "stat" -}}
+        {{- $_ := set $panel "description" "Hit ratio per Valkey instance over the last five minutes. A healthy instance with no hits or misses displays No cache lookups." -}}
+        {{- $_ := set $panel "options" (dict "graphMode" "none" "textMode" "value_and_name" "reduceOptions" (dict "calcs" (list "lastNotNull") "values" false)) -}}
+        {{- $_ := set $panel "fieldConfig" (dict "defaults" (dict "unit" "percent" "mappings" (list $mapping)) "overrides" (list)) -}}
+        {{- $_ := set $panel "targets" (list (dict "refId" "A" "expr" $expr "legendFormat" "{{service_instance_id}}" "instant" true "range" false)) -}}
+        {{- $panels = append $panels $panel -}}
+        {{- continue -}}
+      {{- else if eq $id 29 -}}
         {{- $_ := set $panel.options "content" "Both Valkey instances report INFO over TLS. Host panels cover all Kubernetes nodes. Sentinel manages failover." -}}
       {{- end -}}
       {{- range $q := $panel.targets -}}
@@ -64,6 +83,10 @@
         {{- $_ := set $panel "title" "API metrics age" -}}
         {{- $_ := set $panel "description" "Age of the oldest API server sample in seconds." -}}
         {{- $_ := set (first $panel.targets) "expr" "time() - min(timestamp(process_start_time_seconds{service_name=\"kubernetes-apiserver\"}))" -}}
+      {{- else if eq $id 12 -}}
+        {{- $_ := set (first $panel.targets) "expr" `topk(12, max by (group, resource) (apiserver_resource_objects{service_name="kubernetes-apiserver"}))` -}}
+        {{- $_ := set (first $panel.targets) "legendFormat" "{{group}}/{{resource}}" -}}
+        {{- $_ := set $panel "description" "Object counts per API group and resource. The maximum across the API servers avoids counting the same objects on each server." -}}
       {{- else if eq $id 15 -}}
         {{- $_ := set $panel "title" "Kubernetes system logs" -}}
         {{- $_ := set (first $panel.targets) "expr" "\"k8s.namespace.name\":=\"kube-system\"" -}}

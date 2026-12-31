@@ -1,6 +1,7 @@
 """Check all Contabo sources and the platform settings shared across them."""
 
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -309,6 +310,61 @@ class ContaboApps(unittest.TestCase):
             self.assertNotIn("timeweb-", raw.lower())
         self.assertIn("cnpg_collector_up", dashboards["postgresql-managed.json"])
         self.assertIn("redis_up", dashboards["valkey-managed.json"])
+
+    def test_control_plane_and_pipeline_metrics(self):
+        collector = read_yaml("kubernetes/apps-contabo/metrics/collector-values.yaml")
+        scrape_configs = collector["alternateConfig"]["receivers"]["prometheus/kubernetes"]["config"]["scrape_configs"]
+        by_job = {job["job_name"]: job for job in scrape_configs}
+        relabel, = by_job["kubernetes-apiserver"]["metric_relabel_configs"]
+        self.assertEqual(relabel["action"], "keep")
+        for name in ("apiserver_resource_objects", "go_memstats_heap_alloc_bytes",
+                     *(f"apiserver_request_duration_seconds_{suffix}" for suffix in ("bucket", "sum", "count"))):
+            self.assertIsNotNone(re.fullmatch(relabel["regex"], name))
+
+        traces = by_job["victoriatraces"]
+        self.assertEqual(traces["scheme"], "https")
+        self.assertEqual(traces["static_configs"], [
+            {"targets": ["victoriatraces.observability.svc.cluster.local:10428"]}])
+        self.assertEqual(traces["basic_auth"], {
+            "username": "collector", "password_file": "/etc/otel/traces-scrape/password"})
+        self.assertEqual(traces["tls_config"], {"ca_file": "/etc/otel/traces-scrape/ca.crt"})
+        deploy = self.resource("metrics", "Deployment", "otel-collector")
+        pod = deploy["spec"]["template"]["spec"]
+        projected, = [v["projected"] for v in pod["volumes"] if v["name"] == "traces-scrape"]
+        self.assertEqual(projected["sources"], [
+            {"secret": {"name": "victoriatraces-tls", "items": [{"key": "ca.crt", "path": "ca.crt"}]}},
+            {"secret": {"name": "victoriatraces-credentials", "items": [{"key": "password", "path": "password"}]}},
+        ])
+        self.assertIn({"name": "traces-scrape", "mountPath": "/etc/otel/traces-scrape", "readOnly": True},
+                      pod["containers"][0]["volumeMounts"])
+        policy = self.resource("traces", "NetworkPolicy", "victoriatraces")["spec"]
+        ingress, = policy["ingress"]
+        self.assertIn({"podSelector": {"matchLabels": {
+            "app.kubernetes.io/instance": "metrics", "app.kubernetes.io/name": "otel-collector",
+        }}}, ingress["from"])
+        self.assertEqual(ingress["ports"], [{"port": 10428}])
+
+        data = self.resource("grafana", "ConfigMap", "grafana-dashboards")["data"]
+        kube = {p["id"]: p for p in json.loads(data["kubernetes-control-plane.json"])["panels"]}
+        self.assertIn("max by (group, resource) (apiserver_resource_objects", kube[12]["targets"][0]["expr"])
+        pipeline = json.loads(data["observability-pipeline.json"])
+        panels = {p["id"]: p for p in pipeline["panels"]}
+        self.assertEqual(len(panels), len(pipeline["panels"]))
+        self.assertIn('service_name="victoriatraces"', panels[5]["targets"][0]["expr"])
+        self.assertIn("otelcol_process_memory_rss", panels[17]["targets"][1]["expr"])
+        self.assertIn("otelcol_process_cpu_seconds_total", panels[18]["targets"][1]["expr"])
+        collector_variable, = [item["query"] for item in pipeline["templating"]["list"] if item["name"] == "collector"]
+        self.assertEqual(collector_variable, 'label_values(up{collector!=""}, collector)')
+        for target in panels[9]["targets"]:
+            self.assertIn("or (0 * sum by (collector, exporter)", target["expr"])
+        options = panels[20]["fieldConfig"]["defaults"]["mappings"][0]["options"]
+        self.assertEqual(options["0"]["text"], "No traffic")
+        self.assertEqual(options["-1"]["text"], "Metrics unavailable")
+        valkey = {p["id"]: p for p in json.loads(data["valkey-managed.json"])["panels"]}
+        options = valkey[14]["fieldConfig"]["defaults"]["mappings"][0]["options"]
+        self.assertEqual(options["-1"]["text"], "No cache lookups")
+        self.assertEqual(options["-2"]["text"], "Metrics unavailable")
+        self.assertIn("redis_up", valkey[14]["targets"][0]["expr"])
 
     def test_rustfs(self):
         stateful = self.resource("rustfs", "StatefulSet", "rustfs")["spec"]

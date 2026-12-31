@@ -50,9 +50,25 @@ extraVolumes:
   - name: tls
     secret:
       secretName: otel-collector-tls
+  - name: traces-scrape
+    projected:
+      sources:
+        - secret:
+            name: victoriatraces-tls
+            items:
+              - key: ca.crt
+                path: ca.crt
+        - secret:
+            name: victoriatraces-credentials
+            items:
+              - key: password
+                path: password
 extraVolumeMounts:
   - name: tls
     mountPath: /etc/otel/tls
+    readOnly: true
+  - name: traces-scrape
+    mountPath: /etc/otel/traces-scrape
     readOnly: true
 extraEnvs:
   - name: VM_PASSWORD
@@ -132,7 +148,7 @@ alternateConfig:
                 target_label: instance
             metric_relabel_configs:
               - source_labels: [__name__]
-                regex: 'process_(cpu_seconds_total|resident_memory_bytes|start_time_seconds)|apiserver_(request_total|current_inflight_requests|request_duration_seconds_bucket|storage_objects|resource_objects)'
+                regex: 'process_(cpu_seconds_total|resident_memory_bytes|start_time_seconds)|go_memstats_heap_alloc_bytes|apiserver_(request_total|current_inflight_requests|request_duration_seconds_(bucket|sum|count)|resource_objects)'
                 action: keep
           - job_name: cloudnativepg
             kubernetes_sd_configs:
@@ -161,6 +177,15 @@ alternateConfig:
           - job_name: vmalert
             static_configs:
               - targets: [vmalert.observability.svc.cluster.local:8880]
+          - job_name: victoriatraces
+            scheme: https
+            tls_config:
+              ca_file: /etc/otel/traces-scrape/ca.crt
+            basic_auth:
+              username: collector
+              password_file: /etc/otel/traces-scrape/password
+            static_configs:
+              - targets: [victoriatraces.observability.svc.cluster.local:10428]
           - job_name: gateway-probes
             static_configs:
               - targets: [gateway-probes.observability.svc:9090]
