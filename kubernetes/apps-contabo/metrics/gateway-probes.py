@@ -14,6 +14,7 @@ from pathlib import Path
 
 NAMESPACE = "envoy-gateway-system"
 PRIVATE_GATEWAY = f"core-platform-https.{NAMESPACE}.svc"
+KNATIVE_GATEWAY = f"core-platform-knative.{NAMESPACE}.svc"
 GATEWAYS = {"core-platform": "private", "core-platform-public": "public"}
 ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 KNATIVE_TARGETS = {"k8s.contabo.panixida.ru": ("headlamp", "headlamp-serving", "headlamp")}
@@ -50,12 +51,12 @@ def discover(gateway):
 
 
 class GatewayConnection(http.client.HTTPSConnection):
-    def __init__(self, host, target):
-        super().__init__(host, timeout=3, context=ssl.create_default_context())
+    def __init__(self, host, target, port=443):
+        super().__init__(host, port, timeout=3, context=ssl.create_default_context())
         self.target = target
 
     def connect(self):
-        tcp = socket.create_connection((self.target, 443), self.timeout)
+        tcp = socket.create_connection((self.target, self.port), self.timeout)
         try:
             self.sock = self._context.wrap_socket(tcp, server_hostname=self.host)
         except OSError:
@@ -80,6 +81,8 @@ def knative_state(host, access, listener):
     if access != "private":
         return False, False
     with GatewayConnection(host, PRIVATE_GATEWAY) as conn:
+        conn.connect()
+    with GatewayConnection(host, KNATIVE_GATEWAY, 8443) as conn:
         conn.connect()
     if not route_ready(namespace, route, listener) or not route_ready(namespace, f"{name}.{namespace}.svc.cluster.local"):
         return False, False

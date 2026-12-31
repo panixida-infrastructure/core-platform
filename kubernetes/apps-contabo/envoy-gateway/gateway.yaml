@@ -188,6 +188,19 @@ spec:
           selector:
             matchLabels:
               kubernetes.io/metadata.name: headlamp
+    - name: headlamp-knative-https
+      protocol: HTTPS
+      port: 8443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: headlamp-contabo-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: headlamp
     - name: vpn-https
       hostname: vpn.contabo.panixida.ru
       protocol: HTTPS

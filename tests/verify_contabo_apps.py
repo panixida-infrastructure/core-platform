@@ -83,9 +83,16 @@ class ContaboApps(unittest.TestCase):
         self.assertEqual(route["spec"]["parentRefs"][0]["name"], "core-platform")
         rule, = route["spec"]["rules"]
         self.assertEqual(rule["filters"][0]["urlRewrite"]["hostname"], "headlamp-serving.headlamp.svc.cluster.local")
-        self.assertEqual(rule["backendRefs"], [{"name": "core-platform-knative", "namespace": "envoy-gateway-system", "port": 80}])
+        self.assertEqual(rule["backendRefs"], [{"name": "core-platform-knative", "namespace": "envoy-gateway-system", "port": 8443}])
+        tls = self.resource("headlamp", "BackendTLSPolicy", "headlamp-knative")
+        self.assertEqual(tls["spec"]["validation"], {"hostname": "k8s.contabo.panixida.ru", "wellKnownCACertificates": "System"})
         self.assertEqual(self.resource("headlamp", "ReferenceGrant", "headlamp-knative")["spec"]["to"],
                          [{"group": "", "kind": "Service", "name": "core-platform-knative"}])
+        policy = self.resource("headlamp", "NetworkPolicy", "headlamp-serving")["spec"]
+        self.assertEqual(policy["podSelector"]["matchLabels"], {"serving.knative.dev/service": "headlamp-serving"})
+        self.assertEqual(policy["ingress"][0]["ports"], [{"port": 8012}])
+        self.assertEqual([p["podSelector"]["matchLabels"] for p in policy["ingress"][0]["from"]],
+                         [{"gateway.envoyproxy.io/owning-gateway-name": "core-platform"}, {"app": "activator"}])
 
     def test_gateway_monitoring(self):
         role = self.resource("metrics", "Role", "gateway-probes")
@@ -121,7 +128,7 @@ class ContaboApps(unittest.TestCase):
             self.assertEqual(result, (host, "private", 1, None, None, 1))
             self.assertEqual(ready.call_count, 2)
             tls = connection.return_value.__enter__.return_value
-            tls.connect.assert_called_once_with()
+            self.assertEqual(tls.connect.call_count, 2)
             tls.request.assert_not_called()
             connection.return_value.request.assert_not_called()
         with patch.object(probes, "GatewayConnection") as connection:
@@ -156,9 +163,18 @@ class ContaboApps(unittest.TestCase):
             rule, = allowed["selector"]["matchExpressions"]
             self.assertEqual(rule["key"], "kubernetes.io/metadata.name")
             self.assertEqual(rule["operator"], "In")
-            self.assertCountEqual(rule["values"], [ns, "tactical-heroes-admin-development"])
+            namespaces = [ns, "tactical-heroes-admin-development"]
+            if name == "core-platform":
+                namespaces.append("headlamp")
+            self.assertCountEqual(rule["values"], namespaces)
         internal = self.resource(app, "Gateway", "core-platform")["spec"]
         self.assertNotIn("infrastructure", internal)
+        listener, = [l for l in internal["listeners"] if l["name"] == "headlamp-knative-https"]
+        self.assertEqual((listener["protocol"], listener["port"]), ("HTTPS", 8443))
+        self.assertEqual(listener["allowedRoutes"]["namespaces"]["selector"]["matchLabels"],
+                         {"kubernetes.io/metadata.name": "headlamp"})
+        public = self.resource(app, "Gateway", "core-platform-public")["spec"]
+        self.assertNotIn(8443, [l["port"] for l in public["listeners"]])
 
     def test_public_gateway(self):
         app = "envoy-gateway"
@@ -307,6 +323,8 @@ class ContaboApps(unittest.TestCase):
             self.assertEqual(tls["tls"]["certificateRefs"], [{"name": cert["spec"]["secretName"]}])
             self.assertEqual(cert["spec"]["issuerRef"]["name"], "letsencrypt-production")
 
+            if owner == "headlamp":
+                continue
             policy = self.resource(owner, "NetworkPolicy", owner)["spec"]
             backend, = [b for rule in route["rules"] for b in rule.get("backendRefs", [])]
             workloads = "argo-cd" if owner == "argocd-ui" else owner
