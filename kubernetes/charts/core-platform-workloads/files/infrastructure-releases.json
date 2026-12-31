@@ -50,7 +50,7 @@
     {
       "name": "OpenBao",
       "installed": {
-        "imagePattern": "(?:docker\\.io/)?openbao/openbao",
+        "imagePattern": "(?:(?:docker|quay)\\.io/)?openbao/openbao",
         "tagPattern": "v?(\\d+\\.\\d+\\.\\d+)"
       },
       "source": {
