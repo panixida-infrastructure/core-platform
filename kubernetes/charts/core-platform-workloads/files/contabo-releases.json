@@ -12,12 +12,12 @@
       "name": "k0s",
       "installed": {
         "kind": "k0s",
-        "tagPattern": "v?(\\d+\\.\\d+\\.\\d+)(?:\\+k0s(?:\\.\\d+)?)?"
+        "tagPattern": "v?(\\d+\\.\\d+\\.\\d+\\+k0s\\.\\d+)"
       },
       "source": {
         "kind": "github",
         "repo": "k0sproject/k0s",
-        "pattern": "v?(\\d+\\.\\d+\\.\\d+)\\+k0s\\.\\d+"
+        "pattern": "v?(\\d+\\.\\d+\\.\\d+\\+k0s\\.\\d+)"
       },
       "note": "Check the upstream k0s release before upgrading all three controllers."
     },

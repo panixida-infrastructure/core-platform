@@ -101,6 +101,13 @@ fi
 k0sctl apply --config "$NODE_SSH_DIR/cluster.yaml"
 for address in "${addresses[@]}"; do
   node_ssh "$address" 'sudo -n bash -se' < scripts/kubernetes/verify-node.sh
+  readarray -t installed < <(node_ssh "$address" 'hostname -s && sudo -n k0s version')
+  if [[ ! "${installed[0]:-}" =~ ^panixida-k0s-[abc]$ ||
+        ! "${installed[1]:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+\+k0s\.[0-9]+$ ]]; then
+    echo 'Could not verify the installed k0s version.' >&2
+    exit 1
+  fi
+  node_kubectl annotate "node/${installed[0]}" "infrastructure.panixida.ru/k0s-version=${installed[1]}" --overwrite
 done
 
 python3 - <<'PY'

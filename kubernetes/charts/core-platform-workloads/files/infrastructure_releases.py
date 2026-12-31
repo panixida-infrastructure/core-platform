@@ -35,6 +35,16 @@ def extract(pattern, value):
     return match[1].replace("_", ".") if match else None
 
 
+def k0s_installed(node, pattern):
+    kubelet = node["status"]["nodeInfo"]["kubeletVersion"]
+    annotations = node["metadata"].get("annotations", {})
+    value = annotations.get("infrastructure.panixida.ru/k0s-version", kubelet)
+    installed = extract(pattern, value)
+    if installed and installed.split("+", 1)[0] == kubelet.lstrip("v").split("+", 1)[0]:
+        return installed
+    return None
+
+
 def image_parts(image):
     image = image.split("@", 1)[0]
     if ":" not in image.rsplit("/", 1)[-1]:
@@ -272,7 +282,7 @@ class Monitor:
                 selector = component["installed"]
                 if selector.get("kind") == "k0s":
                     current = sorted({
-                        extract(selector["tagPattern"], item["status"]["nodeInfo"]["kubeletVersion"])
+                        k0s_installed(item, selector["tagPattern"])
                         for item in client.kube_items("/api/v1/nodes")
                         if not item["metadata"].get("deletionTimestamp")
                     }, key=lambda v: v or "")

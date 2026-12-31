@@ -85,6 +85,22 @@ class VersionTests(unittest.TestCase):
         with patch.object(client, "get", return_value=data):
             self.assertEqual(client.latest(python)["version"], "3.14.8")
 
+    def test_contabo_k0s_updates_include_distribution_revision(self):
+        catalog = json.loads((FILES / "contabo-releases.json").read_text(encoding="utf-8"))
+        component = next(c for c in catalog["components"] if c["name"] == "k0s")
+        node = {"metadata": {"annotations": {"infrastructure.panixida.ru/k0s-version": "v1.37.4+k0s.0"}},
+                "status": {"nodeInfo": {"kubeletVersion": "v1.37.4+k0s"}}}
+        pattern = component["installed"]["tagPattern"]
+        installed = releases.k0s_installed(node, pattern)
+        self.assertEqual(installed, "1.37.4+k0s.0")
+        node["metadata"].pop("annotations")
+        self.assertIsNone(releases.k0s_installed(node, pattern))
+        client = releases.Client()
+        data = [{"tag_name": f"v1.37.4+k0s.{build}", "draft": False, "prerelease": False}
+                for build in (0, 1)]
+        with patch.object(client, "get", side_effect=lambda url: data[0] if url.endswith('/latest') else data):
+            self.assertGreater(releases.version(client.latest(component)["version"]), releases.version(installed))
+
     def test_timeweb_versions_include_build_and_exclude_deprecated_database(self):
         client = releases.Client()
         k8s = next(c for c in CATALOG["components"] if c["name"] == "Kubernetes (Timeweb)")
