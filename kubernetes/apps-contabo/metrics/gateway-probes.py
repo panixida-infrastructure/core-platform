@@ -8,6 +8,7 @@ import ssl
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -80,9 +81,9 @@ def knative_state(host, access, listener):
     namespace, name, route = KNATIVE_TARGETS[host]
     if access != "private":
         return False, False
-    with GatewayConnection(host, PRIVATE_GATEWAY) as conn:
+    with closing(GatewayConnection(host, PRIVATE_GATEWAY)) as conn:
         conn.connect()
-    with GatewayConnection(host, KNATIVE_GATEWAY, 8443) as conn:
+    with closing(GatewayConnection(host, KNATIVE_GATEWAY, 8443)) as conn:
         conn.connect()
     if not route_ready(namespace, route, listener) or not route_ready(namespace, f"{name}.{namespace}.svc.cluster.local"):
         return False, False
