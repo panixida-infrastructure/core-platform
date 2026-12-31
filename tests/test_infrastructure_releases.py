@@ -162,6 +162,15 @@ class VersionTests(unittest.TestCase):
 
 
 class InventoryTests(unittest.TestCase):
+    def test_openbao_images_from_both_registries_are_tracked(self):
+        component = next(c for c in CATALOG["components"] if c["name"] == "OpenBao")
+        for image in ("quay.io/openbao/openbao:2.7.4", "docker.io/openbao/openbao:2.7.4",
+                      "openbao/openbao:2.7.4"):
+            with self.subTest(image=image):
+                items = [pod(image, "secrets")]
+                self.assertEqual(releases.deployed(component, items), ["2.7.4"])
+                self.assertEqual(releases.inventory_only(items, [component], CATALOG), [])
+
     def test_unpulled_desired_image_is_not_an_installed_upgrade(self):
         component = next(c for c in CATALOG["components"] if c["name"] == "Grafana")
         item = pod("grafana/grafana:13.3.0")
