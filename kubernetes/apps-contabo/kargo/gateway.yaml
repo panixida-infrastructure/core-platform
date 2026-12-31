@@ -59,3 +59,12 @@ data:
     127.0.0.1 localhost
     ::1 localhost ip6-localhost ip6-loopback
     10.106.84.59 identity.contabo.panixida.ru
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: kargo-api
+  namespace: kargo
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+type: Opaque

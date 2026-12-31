@@ -200,6 +200,16 @@ the first PVC. Check that Longhorn reports three schedulable nodes.
 Volumes are provisioned when a pod uses the claim. Deleting a claim retains the
 volume for manual recovery or cleanup. A local volume stays on its original node.
 
+### Contabo administration
+
+Argo CD and Headlamp use the private gateway at argocd.contabo.panixida.ru and
+k8s.contabo.panixida.ru. Apply the DNS target and run
+`python scripts/kubernetes/configure-admin-ui.py` to register the Keycloak clients.
+Grant Argo CD access through `argocd-admins` or `argocd-viewers`. Headlamp uses
+the caller's Kubernetes RBAC. The `headlamp-viewers` group can inspect cluster
+resources. Headlamp also accepts a short-lived Kubernetes token.
+Local accounts remain available in Argo CD, Grafana, Kargo and WireGuard Portal.
+
 ### Contabo Grafana
 
 [Grafana](https://grafana.contabo.panixida.ru) uses the private gateway, the restored
@@ -359,6 +369,11 @@ For rollback, stop Contabo and reconcile queued deliveries before resuming Timew
 The [metrics application](../kubernetes/apps-contabo/metrics.yaml) collects kubelet,
 cAdvisor, node-exporter, kube-state-metrics and Collector metrics every 30 seconds.
 VictoriaMetrics retains 30 days on a 20 GiB `longhorn-standard` volume.
+
+Gateway probes discover named HTTPS listeners on both Envoy gateways. They
+validate TLS and report availability and response time. The unsigned S3 object probe expects AccessDenied. Certificate expiry comes from
+cert-manager. Infrastructure release checks use the Contabo Kubernetes inventory
+and public upstream release sources.
 Node Exporter uses the host network to read interface counters. It listens on
 the node's WireGuard address and requires the Collector's client certificate.
 The first sync creates `observability/victoriametrics-credentials`. Subsequent

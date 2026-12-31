@@ -1,0 +1,128 @@
+"""Expose HTTPS probe metrics for the platform's concrete Gateway listeners."""
+
+import http.client
+import json
+import re
+import socket
+import ssl
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+
+NAMESPACE = "envoy-gateway-system"
+PRIVATE_GATEWAY = f"core-platform-https.{NAMESPACE}.svc"
+GATEWAYS = {"core-platform": "private", "core-platform-public": "public"}
+ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+HEALTH_PATHS = {
+    "grafana.contabo.panixida.ru": "/api/health",
+    "identity.contabo.panixida.ru": "/realms/panixida/.well-known/openid-configuration",
+    "s3.panixida.ru": "/tactical-heroes-files/.healthcheck",
+    "secrets.contabo.panixida.ru": "/v1/sys/health?standbyok=true&perfstandbyok=true",
+    "sonar.contabo.panixida.ru": "/api/system/status",
+    "vpn.contabo.panixida.ru": "/app/",
+}
+HOST = re.compile(r"[a-z0-9-]+(?:\.[a-z0-9-]+)*\.panixida\.ru")
+
+
+def discover(gateway):
+    conn = http.client.HTTPSConnection(
+        "kubernetes.default.svc", timeout=3,
+        context=ssl.create_default_context(cafile=ACCOUNT / "ca.crt"),
+    )
+    try:
+        conn.request("GET", f"/apis/gateway.networking.k8s.io/v1/namespaces/{NAMESPACE}/gateways/{gateway}",
+                     headers={"Authorization": "Bearer " + (ACCOUNT / "token").read_text().strip()})
+        response = conn.getresponse()
+        if response.status != 200:
+            raise ValueError(f"Gateway API returned HTTP {response.status}")
+        doc = json.load(response)
+    finally:
+        conn.close()
+    return [(item["hostname"], GATEWAYS[gateway]) for item in doc["spec"]["listeners"]
+            if item["protocol"] == "HTTPS" and item["port"] == 443 and HOST.fullmatch(item.get("hostname", ""))]
+
+
+class GatewayConnection(http.client.HTTPSConnection):
+    def __init__(self, host, target):
+        super().__init__(host, timeout=3, context=ssl.create_default_context())
+        self.target = target
+
+    def connect(self):
+        tcp = socket.create_connection((self.target, 443), self.timeout)
+        try:
+            self.sock = self._context.wrap_socket(tcp, server_hostname=self.host)
+        except OSError:
+            tcp.close()
+            raise
+
+
+def check(target):
+    host, access = target
+    started = time.monotonic()
+    conn = GatewayConnection(host, PRIVATE_GATEWAY if access == "private" else host)
+    try:
+        conn.request("GET", HEALTH_PATHS.get(host, "/"), headers={"Host": host, "Connection": "close"})
+        response = conn.getresponse()
+        if host == "s3.panixida.ru":
+            ok = response.status == 200 or (response.status == 403 and b"<Code>AccessDenied</Code>" in response.read(8192))
+        else:
+            ok = 200 <= response.status < 400
+        return host, access, int(ok), response.status, time.monotonic() - started
+    except (OSError, http.client.HTTPException):
+        return host, access, 0, 0, time.monotonic() - started
+    finally:
+        conn.close()
+
+
+def collect():
+    targets, discovery = set(), []
+    for gateway, access in GATEWAYS.items():
+        try:
+            targets.update(discover(gateway))
+        except (ValueError, KeyError, OSError, http.client.HTTPException) as error:
+            print(f"{gateway}: discovery failed ({type(error).__name__})", flush=True)
+            discovery.append(f'platform_endpoint_discovery_up{{access="{access}"}} 0')
+        else:
+            discovery.append(f'platform_endpoint_discovery_up{{access="{access}"}} 1')
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        for host, access, up, status, duration in executor.map(check, sorted(targets)):
+            labels = f'host="{host}",access="{access}"'
+            discovery.append(f"platform_endpoint_up{{{labels}}} {up}")
+            discovery.append(f"platform_endpoint_http_status_code{{{labels}}} {status}")
+            discovery.append(f"platform_endpoint_duration_seconds{{{labels}}} {duration:.3f}")
+    return discovery
+
+
+def main():
+    samples = b""
+
+    def refresh():
+        nonlocal samples
+        while True:
+            samples = ("\n".join(collect()) + "\n").encode()
+            time.sleep(30)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path not in ("/metrics", "/healthz"):
+                self.send_error(404)
+                return
+            body = samples if self.path == "/metrics" else b"ok\n"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; version=0.0.4")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    threading.Thread(target=refresh, daemon=True).start()
+    ThreadingHTTPServer(("0.0.0.0", 9090), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

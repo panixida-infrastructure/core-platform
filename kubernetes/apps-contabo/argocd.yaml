@@ -16,6 +16,24 @@ spec:
     global:
       affinity:
         podAntiAffinity: hard
+    configs:
+      params:
+        server.insecure: true
+      cm:
+        url: https://argocd.contabo.panixida.ru
+        admin.enabled: "true"
+        oidc.config: |
+          name: Keycloak
+          issuer: https://identity.contabo.panixida.ru/realms/panixida
+          clientID: argocd
+          requestedScopes: ["openid", "profile", "email"]
+          enablePKCEAuthentication: true
+      rbac:
+        policy.default: role:authenticated
+        scopes: '[groups]'
+        policy.csv: |
+          g, /argocd-admins, role:admin
+          g, /argocd-viewers, role:readonly
     dex:
       enabled: false
     applicationSet:
@@ -30,6 +48,9 @@ spec:
         enabled: true
         minAvailable: 1
     server:
+      hostAliases:
+        - ip: 10.106.84.59
+          hostnames: [identity.contabo.panixida.ru]
       replicas: 2
       pdb:
         enabled: true

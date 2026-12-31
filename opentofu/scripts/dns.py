@@ -98,6 +98,8 @@ def plan(directory, plan_file, expected):
         "contabo_rustfs": "rustfs.contabo",
         "contabo_openbao": "secrets.contabo",
         "contabo_grafana": "grafana.contabo",
+        "contabo_argocd": "argocd.contabo",
+        "contabo_headlamp": "k8s.contabo",
         "contabo_sonar": "sonar.contabo",
         "contabo_s3": "s3",
     }

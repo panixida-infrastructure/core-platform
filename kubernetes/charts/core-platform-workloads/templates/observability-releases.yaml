@@ -1,4 +1,5 @@
-{{- if and .Values.observability.enabled .Values.observability.releases.enabled }}
+{{- $contabo := .Values.observability.releases.contabo }}
+{{- if and .Values.observability.releases.enabled (or .Values.observability.enabled $contabo) }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -11,9 +12,22 @@ data:
     {{- .Files.Get "files/infrastructure_releases.py" | nindent 4 }}
   catalog.json: |
     {{- $catalog := .Files.Get "files/infrastructure-releases.json" | fromJson }}
+    {{- if $contabo }}
+    {{- $components := list }}
+    {{- range $catalog.components }}
+      {{- if not (hasPrefix "timeweb-" (.installed.kind | default "")) }}
+        {{- $components = append $components . }}
+      {{- end }}
+    {{- end }}
+    {{- $extra := .Files.Get "files/contabo-releases.json" | mustFromJson }}
+    {{- $_ := set $catalog "components" (concat $components $extra.components) }}
+    {{- $_ := set $catalog "infrastructureNamespaces" (concat $catalog.infrastructureNamespaces $extra.namespaces) }}
+    {{- $_ := set $catalog "providerNamespaces" (list) }}
+    {{- else }}
     {{- $_ := set $catalog "kubernetesClusterId" (.Values.observability.controlPlane.clusterId | int64) }}
     {{- $_ := set $catalog "databaseClusterId" (.Values.observability.postgresBackups.clusterId | int64) }}
     {{- $_ := set $catalog "valkeyClusterId" (.Values.observability.valkey.clusterId | int64) }}
+    {{- end }}
     {{- $catalog | toPrettyJson | nindent 4 }}
 ---
 apiVersion: v1
@@ -37,6 +51,11 @@ rules:
   - apiGroups: [apps]
     resources: [deployments]
     verbs: [list]
+  {{- if $contabo }}
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [list]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -53,7 +72,7 @@ subjects:
     name: infrastructure-releases
     namespace: {{ .Values.observability.namespace }}
 ---
-{{- if .Values.observability.externalSecrets.enabled }}
+{{- if and (not $contabo) .Values.observability.externalSecrets.enabled }}
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -85,7 +104,7 @@ metadata:
     {{- include "core-platform-workloads.labels" . | nindent 4 }}
 spec:
   accessModes: [ReadWriteOnce]
-  storageClassName: {{ .Values.observability.storageClassName }}
+  storageClassName: {{ ternary "longhorn-standard" .Values.observability.storageClassName $contabo }}
   resources:
     requests:
       storage: 1Gi
@@ -112,7 +131,11 @@ spec:
         app.kubernetes.io/part-of: core-platform
       annotations:
         checksum/code: {{ .Files.Get "files/infrastructure_releases.py" | sha256sum }}
+        {{- if $contabo }}
+        checksum/catalog: {{ printf "%s%s" (.Files.Get "files/infrastructure-releases.json") (.Files.Get "files/contabo-releases.json") | sha256sum }}
+        {{- else }}
         checksum/catalog: {{ printf "%s-%v-%v-%v" (.Files.Get "files/infrastructure-releases.json") .Values.observability.controlPlane.clusterId .Values.observability.postgresBackups.clusterId .Values.observability.valkey.clusterId | sha256sum }}
+        {{- end }}
         prometheus.io/scrape: "true"
         prometheus.io/port: "9090"
     spec:
@@ -158,9 +181,11 @@ spec:
               readOnly: true
             - name: state
               mountPath: /state
+            {{- if not $contabo }}
             - name: timeweb-token
               mountPath: /var/run/timeweb
               readOnly: true
+            {{- end }}
       volumes:
         - name: code
           configMap:
@@ -168,8 +193,44 @@ spec:
         - name: state
           persistentVolumeClaim:
             claimName: infrastructure-releases
+        {{- if not $contabo }}
         - name: timeweb-token
           secret:
             secretName: infrastructure-releases
             defaultMode: 0440
+        {{- end }}
+{{- if $contabo }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: infrastructure-releases
+  namespace: {{ .Values.observability.namespace }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: infrastructure-releases
+  ports:
+    - name: metrics
+      port: 9090
+      targetPort: metrics
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: infrastructure-releases
+  namespace: {{ .Values.observability.namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: infrastructure-releases
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: otel-collector
+      ports:
+        - port: 9090
+{{- end }}
 {{- end }}

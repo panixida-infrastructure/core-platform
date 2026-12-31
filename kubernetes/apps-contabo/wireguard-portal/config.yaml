@@ -20,7 +20,7 @@ web:
   external_url: https://vpn.contabo.panixida.ru
   request_logging: false
 auth:
-  hide_login_form: true
+  hide_login_form: false
   webauthn:
     enabled: false
   oidc:

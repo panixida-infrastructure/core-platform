@@ -1,0 +1,90 @@
+{
+  "namespaces": [
+    "longhorn-system",
+    "postgresql",
+    "valkey",
+    "rustfs",
+    "wireguard-portal",
+    "knative-serving"
+  ],
+  "components": [
+    {
+      "name": "k0s",
+      "installed": {
+        "kind": "k0s",
+        "tagPattern": "v?(\\d+\\.\\d+\\.\\d+\\+k0s\\.\\d+)"
+      },
+      "source": {
+        "kind": "github",
+        "repo": "k0sproject/k0s",
+        "pattern": "v?(\\d+\\.\\d+\\.\\d+\\+k0s\\.\\d+)"
+      },
+      "note": "Check the upstream k0s release before upgrading all three controllers."
+    },
+    {
+      "name": "Longhorn",
+      "installed": {
+        "imagePattern": "(?:docker\\.io/)?longhornio/longhorn-manager",
+        "tagPattern": "v?(\\d+\\.\\d+\\.\\d+)"
+      },
+      "source": {
+        "kind": "github",
+        "repo": "longhorn/longhorn",
+        "pattern": "v?(\\d+\\.\\d+\\.\\d+)"
+      },
+      "note": ""
+    },
+    {
+      "name": "CloudNativePG",
+      "installed": {
+        "imagePattern": "ghcr\\.io/cloudnative-pg/cloudnative-pg",
+        "tagPattern": "v?(\\d+\\.\\d+\\.\\d+)"
+      },
+      "source": {
+        "kind": "github",
+        "repo": "cloudnative-pg/cloudnative-pg",
+        "pattern": "v?(\\d+\\.\\d+\\.\\d+)"
+      },
+      "note": ""
+    },
+    {
+      "name": "Valkey",
+      "installed": {
+        "imagePattern": "(?:docker\\.io/)?valkey/valkey",
+        "tagPattern": "v?(\\d+\\.\\d+\\.\\d+)"
+      },
+      "source": {
+        "kind": "github",
+        "repo": "valkey-io/valkey",
+        "pattern": "v?(\\d+\\.\\d+\\.\\d+)"
+      },
+      "note": ""
+    },
+    {
+      "name": "RustFS",
+      "installed": {
+        "imagePattern": "(?:docker\\.io/)?rustfs/rustfs",
+        "tagPattern": "v?(\\d+\\.\\d+\\.\\d+)"
+      },
+      "source": {
+        "kind": "github",
+        "repo": "rustfs/rustfs",
+        "pattern": "v?(\\d+\\.\\d+\\.\\d+)"
+      },
+      "note": ""
+    },
+    {
+      "name": "WireGuard Portal",
+      "installed": {
+        "imagePattern": "(?:docker\\.io/)?wgportal/wg-portal",
+        "tagPattern": "v?(\\d+\\.\\d+\\.\\d+)"
+      },
+      "source": {
+        "kind": "github",
+        "repo": "h44z/wg-portal",
+        "pattern": "v?(\\d+\\.\\d+\\.\\d+)"
+      },
+      "note": ""
+    }
+  ]
+}

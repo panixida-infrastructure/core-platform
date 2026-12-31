@@ -9,8 +9,10 @@ vpn.contabo.panixida.ru        WireGuard Portal (Contabo VPN)
 wg.contabo.panixida.ru         WireGuard (public UDP 51821)
 secrets.panixida.ru            OpenBao
 grafana.panixida.ru            Grafana
-argocd.panixida.ru             Argo CD
-k8s.panixida.ru                Headlamp
+argocd.panixida.ru             Argo CD (Timeweb)
+argocd.contabo.panixida.ru     Argo CD (Contabo VPN)
+k8s.panixida.ru                Headlamp (Timeweb)
+k8s.contabo.panixida.ru        Headlamp (Contabo VPN)
 kargo.panixida.ru              Kargo
 sonar.panixida.ru              SonarQube
 ```

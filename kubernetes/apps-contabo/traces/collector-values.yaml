@@ -26,6 +26,11 @@ resources:
   limits:
     memory: 256Mi
 ports:
+  metrics:
+    enabled: true
+    containerPort: 8888
+    servicePort: 8888
+    protocol: TCP
   otlp: {enabled: true}
   otlp-http: {enabled: true}
   jaeger-compact: {enabled: false}
@@ -100,6 +105,14 @@ alternateConfig:
           min_size: 262144
           max_size: 1048576
   service:
+    telemetry:
+      metrics:
+        readers:
+          - pull:
+              exporter:
+                prometheus:
+                  host: 0.0.0.0
+                  port: 8888
     extensions: [health_check, basic_auth/victoria]
     pipelines:
       traces:
