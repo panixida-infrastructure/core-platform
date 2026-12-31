@@ -121,19 +121,6 @@ resource "twc_dns_rr" "contabo_headlamp" {
   }
 }
 
-resource "twc_dns_rr" "contabo_argocd" {
-  for_each = toset(["a", "b"])
-
-  zone_id = data.twc_dns_zone.panixida_ru.id
-  name    = "argocd.contabo"
-  type    = "A"
-  value   = var.contabo_gateway_addresses[each.key]
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
 resource "twc_dns_rr" "contabo_sonar" {
   for_each = toset(["a", "b"])
 

@@ -58,7 +58,8 @@ class ContaboApps(unittest.TestCase):
         headlamp = self.resource("headlamp", "Deployment", "headlamp")
         self.assertFalse(any(r["kind"] == "ClusterRoleBinding" for r in self.resources["headlamp"]))
         container, = headlamp["spec"]["template"]["spec"]["containers"]
-        self.assertIn("-oidc-use-pkce", container["args"])
+        self.assertIn("-oidc-use-pkce=$(OIDC_USE_PKCE)", container["args"])
+        self.assertIn({"name": "OIDC_USE_PKCE", "value": "true"}, container["env"])
 
     def test_gateway_monitoring(self):
         role = self.resource("metrics", "Role", "gateway-probes")
