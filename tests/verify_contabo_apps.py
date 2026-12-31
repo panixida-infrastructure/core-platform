@@ -53,9 +53,12 @@ class ContaboApps(unittest.TestCase):
         self.assertTrue(chart["configs"]["params"]["server.insecure"])
         self.assertEqual(chart["configs"]["rbac"]["policy.default"], "role:authenticated")
         self.assertIn("g, /argocd-admins, role:admin", chart["configs"]["rbac"]["policy.csv"])
+        argo = self.resource("argo-cd", "Deployment", "argo-cd-argocd-server")
+        self.assertEqual(argo["spec"]["template"]["spec"]["hostAliases"], chart["global"]["hostAliases"])
         service = self.resource("argo-cd", "Service", "argo-cd-argocd-server")
         self.assertTrue(any(p["port"] == 80 for p in service["spec"]["ports"]))
         headlamp = self.resource("headlamp", "Deployment", "headlamp")
+        self.assertEqual(headlamp["spec"]["template"]["spec"]["hostAliases"], chart["global"]["hostAliases"])
         bindings = [r for r in self.resources["headlamp"] if r["kind"] == "ClusterRoleBinding"]
         self.assertEqual({r["roleRef"]["name"] for r in bindings}, {"view", "headlamp-cluster-view"})
         for binding in bindings:
