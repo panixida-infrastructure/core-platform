@@ -16,6 +16,9 @@ spec:
     global:
       affinity:
         podAntiAffinity: hard
+      hostAliases:
+        - ip: 10.106.84.59
+          hostnames: [identity.contabo.panixida.ru]
     configs:
       params:
         server.insecure: true
@@ -48,9 +51,6 @@ spec:
         enabled: true
         minAvailable: 1
     server:
-      hostAliases:
-        - ip: 10.106.84.59
-          hostnames: [identity.contabo.panixida.ru]
       replicas: 2
       pdb:
         enabled: true
