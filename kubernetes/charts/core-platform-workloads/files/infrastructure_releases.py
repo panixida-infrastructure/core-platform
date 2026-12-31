@@ -270,7 +270,13 @@ class Monitor:
                    "last_success": record.get("last_success", 0), "status": "inventory_failed"}
             try:
                 selector = component["installed"]
-                if selector.get("kind") == "timeweb-kubernetes":
+                if selector.get("kind") == "k0s":
+                    current = sorted({
+                        extract(selector["tagPattern"], item["status"]["nodeInfo"]["kubeletVersion"])
+                        for item in client.kube_items("/api/v1/nodes")
+                        if not item["metadata"].get("deletionTimestamp")
+                    }, key=lambda v: v or "")
+                elif selector.get("kind") == "timeweb-kubernetes":
                     data = client.timeweb(f"k8s/clusters/{self.config['kubernetesClusterId']}")["cluster"]
                     current = [extract(r"v(\d+\.\d+\.\d+\+k0s\.\d+)", data["k8s_version"])]
                 elif selector.get("kind") in ("timeweb-postgresql", "timeweb-valkey"):

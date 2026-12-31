@@ -95,6 +95,45 @@ resource "twc_dns_rr" "contabo_grafana" {
   }
 }
 
+resource "twc_dns_rr" "contabo_argocd" {
+  for_each = toset(["a", "b"])
+
+  zone_id = data.twc_dns_zone.panixida_ru.id
+  name    = "argocd.contabo"
+  type    = "A"
+  value   = var.contabo_gateway_addresses[each.key]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "twc_dns_rr" "contabo_headlamp" {
+  for_each = toset(["a", "b"])
+
+  zone_id = data.twc_dns_zone.panixida_ru.id
+  name    = "k8s.contabo"
+  type    = "A"
+  value   = var.contabo_gateway_addresses[each.key]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "twc_dns_rr" "contabo_argocd" {
+  for_each = toset(["a", "b"])
+
+  zone_id = data.twc_dns_zone.panixida_ru.id
+  name    = "argocd.contabo"
+  type    = "A"
+  value   = var.contabo_gateway_addresses[each.key]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 resource "twc_dns_rr" "contabo_sonar" {
   for_each = toset(["a", "b"])
 
@@ -157,6 +196,8 @@ output "dns_records" {
       contabo_rustfs   = "rustfs.contabo.panixida.ru"
       contabo_openbao  = "secrets.contabo.panixida.ru"
       contabo_grafana  = "grafana.contabo.panixida.ru"
+      contabo_argocd   = "argocd.contabo.panixida.ru"
+      contabo_headlamp = "k8s.contabo.panixida.ru"
       contabo_sonar    = "sonar.contabo.panixida.ru"
       contabo_s3       = "s3.panixida.ru"
       contabo_vpn      = "vpn.contabo.panixida.ru"

@@ -334,8 +334,12 @@ data:
           "pluginVersion": "13.0.1",
           "targets": [
             {
+{{- if .Values.grafana.clusterProvisioning }}
+              "expr": "max by (host) (platform_endpoint_up{access=\"private\"})",
+{{- else }}
               "expr": "max by (http_url) (httpcheck_status_ratio{http_status_class=\"2xx\"})",
-              "legendFormat": "{{`{{http_url}}`}}",
+{{- end }}
+              "legendFormat": {{ if .Values.grafana.clusterProvisioning }}"{{`{{host}}`}}"{{ else }}"{{`{{http_url}}`}}"{{ end }},
               "refId": "A"
             }
           ],
@@ -390,8 +394,12 @@ data:
           },
           "targets": [
             {
+{{- if .Values.grafana.clusterProvisioning }}
+              "expr": "(max by (namespace, name) (certmanager_certificate_expiration_timestamp_seconds) - time()) / 86400",
+{{- else }}
               "expr": "min by (http_url) (httpcheck_tls_cert_remaining_seconds / 86400)",
-              "legendFormat": "{{`{{http_url}}`}}",
+{{- end }}
+              "legendFormat": {{ if .Values.grafana.clusterProvisioning }}"{{`{{namespace}}/{{name}}`}}"{{ else }}"{{`{{http_url}}`}}"{{ end }},
               "refId": "A"
             }
           ],
@@ -494,7 +502,11 @@ data:
           },
           "targets": [
             {
+{{- if .Values.grafana.clusterProvisioning }}
+              "expr": "sum(up == bool 0)",
+{{- else }}
               "expr": "sum(up == 0)",
+{{- end }}
               "legendFormat": "Scrape targets failing",
               "refId": "A"
             }
@@ -598,7 +610,11 @@ data:
           },
           "targets": [
             {
+{{- if .Values.grafana.clusterProvisioning }}
+              "expr": "sum(rate({__name__=~\"otelcol_exporter_send_failed_(metric_points|log_records|spans)(_total)?\"}[5m])) or (0 * sum(up{job=~\"otel-collectors|kubernetes-pods\"} == 1))",
+{{- else }}
               "expr": "sum(rate(otelcol_exporter_send_failed_metric_points_total[5m])) + sum(rate(otelcol_exporter_send_failed_log_records_total[5m])) + sum(rate(otelcol_exporter_send_failed_spans_total[5m]))",
+{{- end }}
               "legendFormat": "OTel export failures/s",
               "refId": "A"
             }
@@ -637,8 +653,12 @@ data:
           },
           "targets": [
             {
+{{- if .Values.grafana.clusterProvisioning }}
+              "expr": "max by (host) (platform_endpoint_duration_seconds)",
+{{- else }}
               "expr": "avg by (http_url) (httpcheck_duration_milliseconds / 1000)",
-              "legendFormat": "{{`{{http_url}}`}}",
+{{- end }}
+              "legendFormat": {{ if .Values.grafana.clusterProvisioning }}"{{`{{host}}`}}"{{ else }}"{{`{{http_url}}`}}"{{ end }},
               "refId": "A"
             }
           ],
@@ -706,7 +726,7 @@ data:
             "type": "victoriametrics-metrics-datasource",
             "uid": "victoriametrics"
           },
-          "description": "Installed versions come from Kubernetes inventory and Timeweb. Stable release sources are checked daily. Availability does not confirm upgrade compatibility. Provider bundles and own builds have no independent upstream comparison.",
+          "description": "Installed versions come from {{ if .Values.grafana.clusterProvisioning }}the Contabo cluster{{ else }}Kubernetes inventory and Timeweb{{ end }}. Stable release sources are checked daily. Availability does not confirm upgrade compatibility. Provider bundles and own builds have no independent upstream comparison.",
           "gridPos": {
             "x": 0,
             "y": 18,
@@ -1337,7 +1357,11 @@ data:
           },
           "targets": [
             {
+{{- if .Values.grafana.clusterProvisioning }}
+              "expr": "max by (host) (platform_endpoint_duration_seconds)",
+{{- else }}
               "expr": "avg by (http_url) (httpcheck_duration_milliseconds / 1000)",
+{{- end }}
               "legendFormat": "{{`{{http_url}}`}}",
               "refId": "A"
             }
@@ -1767,12 +1791,16 @@ data:
           },
           "targets": [
             {
+{{- if .Values.grafana.clusterProvisioning }}
+              "expr": "max by (access, host) (platform_endpoint_http_status_code)",
+{{- else }}
               "expr": "max by (http_url, http_status_class) (httpcheck_status_ratio)",
-              "legendFormat": "{{`{{http_url}}`}} {{`{{http_status_class}}`}}",
+{{- end }}
+              "legendFormat": {{ if .Values.grafana.clusterProvisioning }}"{{`{{access}} {{host}}`}}"{{ else }}"{{`{{http_url}}`}} {{`{{http_status_class}}`}}"{{ end }},
               "refId": "A"
             }
           ],
-          "title": "HTTP check status ratio by class",
+          "title": {{ if .Values.grafana.clusterProvisioning }}"Gateway endpoint HTTP status"{{ else }}"HTTP check status ratio by class"{{ end }},
           "type": "timeseries"
         },
         {

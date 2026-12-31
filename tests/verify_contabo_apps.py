@@ -47,6 +47,30 @@ class ContaboApps(unittest.TestCase):
         self.assertEqual(chart["metadata"]["namespace"], "kube-system")
         self.assertEqual(chart["metadata"]["annotations"]["argocd.argoproj.io/sync-options"], "Prune=false,Delete=false")
 
+    def test_admin_ui(self):
+        chart = yaml.safe_load(self.apps["argo-cd"]["spec"]["values"])
+        self.assertEqual(chart["configs"]["cm"]["admin.enabled"], "true")
+        self.assertTrue(chart["configs"]["params"]["server.insecure"])
+        self.assertEqual(chart["configs"]["rbac"]["policy.default"], "role:authenticated")
+        self.assertIn("g, /argocd-admins, role:admin", chart["configs"]["rbac"]["policy.csv"])
+        service = self.resource("argo-cd", "Service", "argo-cd-argocd-server")
+        self.assertTrue(any(p["port"] == 80 for p in service["spec"]["ports"]))
+        headlamp = self.resource("headlamp", "Deployment", "headlamp")
+        self.assertFalse(any(r["kind"] == "ClusterRoleBinding" for r in self.resources["headlamp"]))
+        container, = headlamp["spec"]["template"]["spec"]["containers"]
+        self.assertIn("-oidc-use-pkce", container["args"])
+
+    def test_gateway_monitoring(self):
+        role = self.resource("metrics", "Role", "gateway-probes")
+        self.assertEqual(role["rules"][0]["resourceNames"], ["core-platform", "core-platform-public"])
+        self.assertEqual(role["rules"][0]["verbs"], ["get"])
+        catalog = self.resource("grafana", "ConfigMap", "infrastructure-releases")["data"]["catalog.json"]
+        components = json.loads(catalog)["components"]
+        self.assertFalse(any(c["installed"].get("kind", "").startswith("timeweb-") for c in components))
+        self.assertIn("RustFS", {c["name"] for c in components})
+        release = self.resource("grafana", "Deployment", "infrastructure-releases")
+        self.assertNotIn("timeweb-token", {v["name"] for v in release["spec"]["template"]["spec"]["volumes"]})
+
     def test_envoy_gateway(self):
         app, ns = "envoy-gateway", "envoy-gateway-system"
         self.assertEqual(self.apps[app]["spec"]["destination"]["namespace"], ns)
@@ -208,7 +232,8 @@ class ContaboApps(unittest.TestCase):
         for owner, section in (("keycloak", "identity-https"), (app, "vpn-https"),
                                ("kargo", "kargo-https"), ("rustfs", "rustfs-https"),
                                ("openbao", "openbao-https"), ("sonarqube", "sonarqube-https"),
-                               ("grafana", "grafana-https")):
+                               ("grafana", "grafana-https"), ("argocd-ui", "argocd-https"),
+                               ("headlamp", "headlamp-https")):
             route = self.resource(owner, "HTTPRoute", owner)["spec"]
             host, = route["hostnames"]
             self.assertIn(host, config["data"]["Corefile"].split())
@@ -227,11 +252,12 @@ class ContaboApps(unittest.TestCase):
 
             policy = self.resource(owner, "NetworkPolicy", owner)["spec"]
             backend, = [b for rule in route["rules"] for b in rule.get("backendRefs", [])]
-            service = self.resource(owner, "Service", backend["name"])["spec"]
+            workloads = "argo-cd" if owner == "argocd-ui" else owner
+            service = self.resource(workloads, "Service", backend["name"])["spec"]
             self.assertEqual(service.get("type", "ClusterIP"), "ClusterIP")
             port, = [p for p in service["ports"] if p["port"] == backend["port"]]
             target = port.get("targetPort", port["port"])
-            pod, = [r["spec"]["template"] for r in self.resources[owner]
+            pod, = [r["spec"]["template"] for r in self.resources[workloads]
                     if r["kind"] in ("Deployment", "StatefulSet") and
                     service["selector"].items() <= r["spec"]["template"]["metadata"]["labels"].items()]
             self.assertTrue(policy["podSelector"]["matchLabels"].items() <= pod["metadata"]["labels"].items())
@@ -251,7 +277,8 @@ class ContaboApps(unittest.TestCase):
         server, = self.resource("grafana", "Deployment", "grafana")["spec"]["template"]["spec"]["containers"]
         env = {entry["name"]: entry.get("value") for entry in server["env"]}
         self.assertEqual(env["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT"], "true")
-        self.assertEqual(env["GF_AUTH_BASIC_ENABLED"], "false")
+        self.assertEqual(env["GF_AUTH_BASIC_ENABLED"], "true")
+        self.assertEqual(env["GF_AUTH_DISABLE_LOGIN_FORM"], "false")
         self.assertEqual(env["GF_AUTH_ANONYMOUS_ENABLED"], "false")
         self.assertEqual(env["GF_DATABASE_SSL_MODE"], "verify-full")
         sources = self.resource("grafana", "ConfigMap", "grafana-datasources")["data"]["datasources.yml"]
@@ -352,7 +379,7 @@ class ContaboApps(unittest.TestCase):
         self.assertEqual(api["OIDC_ISSUER_URL"], issuer["oidc-issuer-url"])
         self.assertEqual(api["OIDC_CLIENT_ID"], "kargo")
         self.assertEqual(api["OIDC_ENABLED"], "true")
-        self.assertNotEqual(api.get("ADMIN_ACCOUNT_ENABLED"), "true")
+        self.assertEqual(api["ADMIN_ACCOUNT_ENABLED"], "true")
         for role in ("admin", "viewer"):
             account = self.resource("kargo", "ServiceAccount", "kargo-" + role)
             claims = account["metadata"]["annotations"]["rbac.kargo.akuity.io/claims"]

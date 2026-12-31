@@ -28,7 +28,10 @@ spec:
           keycloak: {enabled: false}
           openbao: {enabled: false}
           sonarqube: {enabled: false}
-          observability: {enabled: false}
+          observability:
+            enabled: false
+            releases:
+              contabo: true
           grafana:
             enabled: false
             clusterProvisioning: true

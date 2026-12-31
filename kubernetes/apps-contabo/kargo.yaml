@@ -12,6 +12,13 @@ spec:
     - repoURL: https://github.com/panixida-infrastructure/core-platform.git
       targetRevision: main
       path: kubernetes/apps-contabo/kargo
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/charts/bootstrap-credentials
+      helm:
+        releaseName: kargo-admin
+        valuesObject:
+          kargoAdmin: true
     - repoURL: ghcr.io/akuity/kargo-charts
       chart: kargo
       targetRevision: 1.12.10
@@ -21,8 +28,11 @@ spec:
           api:
             host: kargo.contabo.panixida.ru
             secretManagementEnabled: false
+            secret:
+              name: kargo-admin-credentials
             adminAccount:
-              enabled: false
+              enabled: true
+              tokenTTL: 1h
             oidc:
               enabled: true
               issuerURL: https://identity.contabo.panixida.ru/realms/panixida

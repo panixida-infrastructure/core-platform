@@ -4,3 +4,9 @@ resources:
   - access.yaml
   - node-exporter.yaml
   - tls.yaml
+  - gateway-probes.yaml
+configMapGenerator:
+  - name: gateway-probes
+    namespace: observability
+    files:
+      - gateway-probes.py

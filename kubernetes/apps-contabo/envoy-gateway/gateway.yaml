@@ -159,6 +159,34 @@ spec:
           selector:
             matchLabels:
               kubernetes.io/metadata.name: rustfs
+    - name: argocd-https
+      hostname: argocd.contabo.panixida.ru
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: argocd-contabo-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: argocd
+    - name: headlamp-https
+      hostname: k8s.contabo.panixida.ru
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: headlamp-contabo-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: headlamp
     - name: vpn-https
       hostname: vpn.contabo.panixida.ru
       protocol: HTTPS
