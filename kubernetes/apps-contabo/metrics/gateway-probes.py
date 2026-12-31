@@ -19,6 +19,7 @@ ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 HEALTH_PATHS = {
     "grafana.contabo.panixida.ru": "/api/health",
     "identity.contabo.panixida.ru": "/realms/panixida/.well-known/openid-configuration",
+    "rustfs.contabo.panixida.ru": "/rustfs/console",
     "s3.panixida.ru": "/tactical-heroes-files/.healthcheck",
     "secrets.contabo.panixida.ru": "/v1/sys/health?standbyok=true&perfstandbyok=true",
     "sonar.contabo.panixida.ru": "/api/system/status",
