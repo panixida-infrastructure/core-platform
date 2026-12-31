@@ -52,6 +52,23 @@ def image_parts(image):
     return image.rsplit(":", 1)
 
 
+def knative_version(client, selector):
+    name, ns = selector["name"], selector["namespace"]
+    service = client.get(f"https://kubernetes.default.svc/apis/serving.knative.dev/v1/namespaces/{ns}/services/{name}",
+                         "kubernetes")
+    status = service.get("status", {})
+    if (status.get("observedGeneration") != service["metadata"]["generation"]
+            or not status.get("latestReadyRevisionName")
+            or status.get("latestCreatedRevisionName") != status["latestReadyRevisionName"]
+            or not any(c["type"] == "Ready" and c["status"] == "True" for c in status.get("conditions", []))):
+        raise ValueError("Knative revision has not become ready")
+    for container in service["spec"]["template"]["spec"]["containers"]:
+        repo, tag = image_parts(container["image"])
+        if re.fullmatch(selector["imagePattern"], repo):
+            return extract(selector.get("tagPattern", DEFAULT_PATTERN), tag)
+    return None
+
+
 def installed_images(pod):
     specs = pod["spec"].get("containers", []) + pod["spec"].get("initContainers", [])
     status = pod.get("status", {})
@@ -289,6 +306,8 @@ class Monitor:
                 elif selector.get("kind") == "timeweb-kubernetes":
                     data = client.timeweb(f"k8s/clusters/{self.config['kubernetesClusterId']}")["cluster"]
                     current = [extract(r"v(\d+\.\d+\.\d+\+k0s\.\d+)", data["k8s_version"])]
+                elif selector.get("kind") == "knative-service":
+                    current = [knative_version(client, selector)]
                 elif selector.get("kind") in ("timeweb-postgresql", "timeweb-valkey"):
                     engine = selector["kind"].removeprefix("timeweb-")
                     cluster_key = "valkeyClusterId" if engine == "valkey" else "databaseClusterId"

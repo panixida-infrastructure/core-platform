@@ -75,6 +75,7 @@ spec:
                 values:
                   - envoy-gateway-system
                   - tactical-heroes-admin-development
+                  - headlamp
     - name: identity-https
       hostname: identity.contabo.panixida.ru
       protocol: HTTPS
@@ -177,6 +178,19 @@ spec:
       hostname: k8s.contabo.panixida.ru
       protocol: HTTPS
       port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: headlamp-contabo-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: headlamp
+    - name: headlamp-knative-https
+      protocol: HTTPS
+      port: 8443
       tls:
         mode: Terminate
         certificateRefs:

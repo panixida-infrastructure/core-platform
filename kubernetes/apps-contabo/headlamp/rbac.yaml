@@ -12,6 +12,63 @@ subjects:
     apiGroup: rbac.authorization.k8s.io
 ---
 apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gateway-probes-headlamp
+  namespace: headlamp
+rules:
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes]
+    resourceNames: [headlamp, headlamp-serving.headlamp.svc.cluster.local]
+    verbs: [get]
+  - apiGroups: [serving.knative.dev]
+    resources: [services]
+    resourceNames: [headlamp-serving]
+    verbs: [get]
+  - apiGroups: [autoscaling.internal.knative.dev]
+    resources: [podautoscalers]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gateway-probes-headlamp
+  namespace: headlamp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gateway-probes-headlamp
+subjects:
+  - kind: ServiceAccount
+    name: gateway-probes
+    namespace: observability
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: release-monitor-headlamp
+  namespace: headlamp
+rules:
+  - apiGroups: [serving.knative.dev]
+    resources: [services]
+    resourceNames: [headlamp-serving]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: release-monitor-headlamp
+  namespace: headlamp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: release-monitor-headlamp
+subjects:
+  - kind: ServiceAccount
+    name: infrastructure-releases
+    namespace: observability
+---
+apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: headlamp-cluster-view

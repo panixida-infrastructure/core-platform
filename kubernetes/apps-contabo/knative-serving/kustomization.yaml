@@ -37,6 +37,14 @@ patches:
         namespace: knative-serving
       data:
         enable-scale-to-zero: "true"
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: config-features
+        namespace: knative-serving
+      data:
+        kubernetes.podspec-hostaliases: allowed
   - target:
       kind: ClusterRole
       name: knative-gateway-api-admin

@@ -1,9 +1,11 @@
 """Check all Contabo sources and the platform settings shared across them."""
 
+import importlib.util
 import json
 import re
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 
@@ -58,7 +60,11 @@ class ContaboApps(unittest.TestCase):
         self.assertEqual(argo["spec"]["template"]["spec"]["hostAliases"], chart["global"]["hostAliases"])
         service = self.resource("argo-cd", "Service", "argo-cd-argocd-server")
         self.assertTrue(any(p["port"] == 80 for p in service["spec"]["ports"]))
-        headlamp = self.resource("headlamp", "Deployment", "headlamp")
+        headlamp = self.resource("headlamp", "Service", "headlamp-serving")
+        self.assertEqual(headlamp["apiVersion"], "serving.knative.dev/v1")
+        self.assertEqual(headlamp["metadata"]["labels"]["networking.knative.dev/visibility"], "cluster-local")
+        self.assertEqual(headlamp["spec"]["template"]["metadata"]["annotations"]["autoscaling.knative.dev/min-scale"], "0")
+        self.assertFalse(any(r["kind"] == "Deployment" for r in self.resources["headlamp"]))
         self.assertEqual(headlamp["spec"]["template"]["spec"]["hostAliases"], chart["global"]["hostAliases"])
         bindings = [r for r in self.resources["headlamp"] if r["kind"] == "ClusterRoleBinding"]
         self.assertEqual({r["roleRef"]["name"] for r in bindings}, {"view", "headlamp-cluster-view"})
@@ -71,19 +77,63 @@ class ContaboApps(unittest.TestCase):
             self.assertNotIn("*", rule["resources"])
             self.assertEqual(rule["verbs"], ["get", "list", "watch"])
         container, = headlamp["spec"]["template"]["spec"]["containers"]
-        self.assertIn("-oidc-use-pkce=$(OIDC_USE_PKCE)", container["args"])
-        self.assertIn({"name": "OIDC_USE_PKCE", "value": "true"}, container["env"])
+        self.assertIn("-oidc-use-pkce=true", container["args"])
+        self.assertIn("-oidc-callback-url=https://k8s.contabo.panixida.ru/oidc-callback", container["args"])
+        route = self.resource("headlamp", "HTTPRoute", "headlamp")
+        self.assertEqual(route["spec"]["parentRefs"][0]["name"], "core-platform")
+        rule, = route["spec"]["rules"]
+        self.assertEqual(rule["filters"][0]["urlRewrite"]["hostname"], "headlamp-serving.headlamp.svc.cluster.local")
+        self.assertEqual(rule["backendRefs"], [{"name": "core-platform-knative", "namespace": "envoy-gateway-system", "port": 8443}])
+        tls = self.resource("headlamp", "BackendTLSPolicy", "headlamp-knative")
+        self.assertEqual(tls["spec"]["validation"], {"hostname": "k8s.contabo.panixida.ru", "wellKnownCACertificates": "System"})
+        self.assertEqual(self.resource("headlamp", "ReferenceGrant", "headlamp-knative")["spec"]["to"],
+                         [{"group": "", "kind": "Service", "name": "core-platform-knative"}])
+        policy = self.resource("headlamp", "NetworkPolicy", "headlamp-serving")["spec"]
+        self.assertEqual(policy["podSelector"]["matchLabels"], {"serving.knative.dev/service": "headlamp-serving"})
+        self.assertEqual(policy["ingress"][0]["ports"], [{"port": 8012}])
+        self.assertEqual([p["podSelector"]["matchLabels"] for p in policy["ingress"][0]["from"]],
+                         [{"gateway.envoyproxy.io/owning-gateway-name": "core-platform"}, {"app": "activator"}])
 
     def test_gateway_monitoring(self):
         role = self.resource("metrics", "Role", "gateway-probes")
         self.assertEqual(role["rules"][0]["resourceNames"], ["core-platform", "core-platform-public"])
         self.assertEqual(role["rules"][0]["verbs"], ["get"])
+        role = self.resource("headlamp", "Role", "gateway-probes-headlamp")
+        self.assertTrue(all(r["verbs"] == ["get"] for r in role["rules"]))
+        self.assertEqual(role["rules"][1]["resourceNames"], ["headlamp-serving"])
         catalog = self.resource("grafana", "ConfigMap", "infrastructure-releases")["data"]["catalog.json"]
         components = json.loads(catalog)["components"]
         self.assertFalse(any(c["installed"].get("kind", "").startswith("timeweb-") for c in components))
         self.assertIn("RustFS", {c["name"] for c in components})
+        headlamp, = [c for c in components if c["name"] == "Headlamp"]
+        self.assertEqual(headlamp["installed"]["kind"], "knative-service")
+        self.assertNotIn("Headlamp chart", {c["name"] for c in components})
         release = self.resource("grafana", "Deployment", "infrastructure-releases")
         self.assertNotIn("timeweb-token", {v["name"] for v in release["spec"]["template"]["spec"]["volumes"]})
+
+    def test_headlamp_probe_does_not_make_an_http_request(self):
+        spec = importlib.util.spec_from_file_location("gateway_probes", Path("kubernetes/apps-contabo/metrics/gateway-probes.py"))
+        probes = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(probes)
+        host = "k8s.contabo.panixida.ru"
+        service = {"metadata": {"generation": 3}, "status": {
+            "observedGeneration": 3, "conditions": [{"type": "Ready", "status": "True"}],
+            "traffic": [{"revisionName": "headlamp-serving-00001", "percent": 100}],
+        }}
+        scale = {"status": {"desiredScale": 0, "actualScale": 0}}
+        with patch.object(probes, "GatewayConnection") as connection, \
+                patch.object(probes, "route_ready", return_value=True) as ready, \
+                patch.object(probes, "kube_get", side_effect=[service, scale]):
+            result = probes.check((host, "private", "headlamp-https"))
+            self.assertEqual(result, (host, "private", 1, None, None, 1))
+            self.assertEqual(ready.call_count, 2)
+            tls = connection.return_value.__enter__.return_value
+            self.assertEqual(tls.connect.call_count, 2)
+            tls.request.assert_not_called()
+            connection.return_value.request.assert_not_called()
+        with patch.object(probes, "GatewayConnection") as connection:
+            self.assertEqual(probes.check((host, "public", "https")), (host, "public", 0, None, None, 0))
+            connection.assert_not_called()
 
     def test_envoy_gateway(self):
         app, ns = "envoy-gateway", "envoy-gateway-system"
@@ -113,9 +163,18 @@ class ContaboApps(unittest.TestCase):
             rule, = allowed["selector"]["matchExpressions"]
             self.assertEqual(rule["key"], "kubernetes.io/metadata.name")
             self.assertEqual(rule["operator"], "In")
-            self.assertCountEqual(rule["values"], [ns, "tactical-heroes-admin-development"])
+            namespaces = [ns, "tactical-heroes-admin-development"]
+            if name == "core-platform":
+                namespaces.append("headlamp")
+            self.assertCountEqual(rule["values"], namespaces)
         internal = self.resource(app, "Gateway", "core-platform")["spec"]
         self.assertNotIn("infrastructure", internal)
+        listener, = [l for l in internal["listeners"] if l["name"] == "headlamp-knative-https"]
+        self.assertEqual((listener["protocol"], listener["port"]), ("HTTPS", 8443))
+        self.assertEqual(listener["allowedRoutes"]["namespaces"]["selector"]["matchLabels"],
+                         {"kubernetes.io/metadata.name": "headlamp"})
+        public = self.resource(app, "Gateway", "core-platform-public")["spec"]
+        self.assertNotIn(8443, [l["port"] for l in public["listeners"]])
 
     def test_public_gateway(self):
         app = "envoy-gateway"
@@ -264,6 +323,8 @@ class ContaboApps(unittest.TestCase):
             self.assertEqual(tls["tls"]["certificateRefs"], [{"name": cert["spec"]["secretName"]}])
             self.assertEqual(cert["spec"]["issuerRef"]["name"], "letsencrypt-production")
 
+            if owner == "headlamp":
+                continue
             policy = self.resource(owner, "NetworkPolicy", owner)["spec"]
             backend, = [b for rule in route["rules"] for b in rule.get("backendRefs", [])]
             workloads = "argo-cd" if owner == "argocd-ui" else owner

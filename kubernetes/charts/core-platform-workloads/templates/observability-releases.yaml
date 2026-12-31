@@ -13,13 +13,13 @@ data:
   catalog.json: |
     {{- $catalog := .Files.Get "files/infrastructure-releases.json" | fromJson }}
     {{- if $contabo }}
+    {{- $extra := .Files.Get "files/contabo-releases.json" | mustFromJson }}
     {{- $components := list }}
     {{- range $catalog.components }}
-      {{- if not (hasPrefix "timeweb-" (.installed.kind | default "")) }}
+      {{- if not (or (hasPrefix "timeweb-" (.installed.kind | default "")) (has .name $extra.replacedComponents)) }}
         {{- $components = append $components . }}
       {{- end }}
     {{- end }}
-    {{- $extra := .Files.Get "files/contabo-releases.json" | mustFromJson }}
     {{- $_ := set $catalog "components" (concat $components $extra.components) }}
     {{- $_ := set $catalog "infrastructureNamespaces" (concat $catalog.infrastructureNamespaces $extra.namespaces) }}
     {{- $_ := set $catalog "providerNamespaces" (list) }}
