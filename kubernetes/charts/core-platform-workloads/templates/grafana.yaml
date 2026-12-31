@@ -611,7 +611,7 @@ data:
           "targets": [
             {
 {{- if .Values.grafana.clusterProvisioning }}
-              "expr": "sum(rate({__name__=~\"otelcol_exporter_send_failed_(metric_points|log_records|spans)(_total)?\"}[5m])) or (0 * sum(up{service_name=~\"otel-collectors|kubernetes-pods\"} == 1))",
+              "expr": "sum(rate({__name__=~\"otelcol_exporter_send_failed_(metric_points|log_records|spans)(_total)?\"}[5m])) or (0 * sum(up{collector=~\"otel-collector|otel-ingest|otel-logs\"} == 1))",
 {{- else }}
               "expr": "sum(rate(otelcol_exporter_send_failed_metric_points_total[5m])) + sum(rate(otelcol_exporter_send_failed_log_records_total[5m])) + sum(rate(otelcol_exporter_send_failed_spans_total[5m]))",
 {{- end }}

@@ -187,12 +187,15 @@ alternateConfig:
                 action: keep
               - source_labels: [__meta_kubernetes_pod_name]
                 target_label: instance
+              - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+                target_label: collector
           - job_name: kubernetes-pods
             static_configs:
               - targets: [127.0.0.1:8888]
                 labels:
                   app_kubernetes_io_name: otel-collector
                   kubernetes_namespace: observability
+                  collector: otel-collector
   processors:
     memory_limiter:
       check_interval: 5s
