@@ -86,6 +86,8 @@ class ContaboApps(unittest.TestCase):
         self.assertEqual(rule["backendRefs"], [{"name": "core-platform-knative", "namespace": "envoy-gateway-system", "port": 8443}])
         tls = self.resource("headlamp", "BackendTLSPolicy", "headlamp-knative")
         self.assertEqual(tls["spec"]["validation"], {"hostname": "k8s.contabo.panixida.ru", "wellKnownCACertificates": "System"})
+        self.assertEqual(tls["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"],
+                         route["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"])
         self.assertEqual(self.resource("headlamp", "ReferenceGrant", "headlamp-knative")["spec"]["to"],
                          [{"group": "", "kind": "Service", "name": "core-platform-knative"}])
         policy = self.resource("headlamp", "NetworkPolicy", "headlamp-serving")["spec"]
