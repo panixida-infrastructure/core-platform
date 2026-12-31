@@ -75,6 +75,7 @@ spec:
                 values:
                   - envoy-gateway-system
                   - tactical-heroes-admin-development
+                  - headlamp
     - name: identity-https
       hostname: identity.contabo.panixida.ru
       protocol: HTTPS

@@ -162,6 +162,20 @@ class VersionTests(unittest.TestCase):
 
 
 class InventoryTests(unittest.TestCase):
+    def test_knative_version_is_available_with_no_running_pods(self):
+        catalog = json.loads((FILES / "contabo-releases.json").read_text(encoding="utf-8"))
+        selector = next(c["installed"] for c in catalog["components"] if c["name"] == "Headlamp")
+        service = {"metadata": {"generation": 3}, "status": {
+            "observedGeneration": 3, "latestCreatedRevisionName": "headlamp-serving-00001",
+            "latestReadyRevisionName": "headlamp-serving-00001", "conditions": [{"type": "Ready", "status": "True"}],
+        }, "spec": {"template": {"spec": {"containers": [{"image": "ghcr.io/headlamp-k8s/headlamp:v0.47.0"}]}}}}
+        client = releases.Client()
+        with patch.object(client, "get", return_value=service):
+            self.assertEqual(releases.knative_version(client, selector), "0.47.0")
+            service["status"]["latestCreatedRevisionName"] = "headlamp-serving-00002"
+            with self.assertRaises(ValueError):
+                releases.knative_version(client, selector)
+
     def test_openbao_images_from_both_registries_are_tracked(self):
         component = next(c for c in CATALOG["components"] if c["name"] == "OpenBao")
         for image in ("quay.io/openbao/openbao:2.7.4", "docker.io/openbao/openbao:2.7.4",

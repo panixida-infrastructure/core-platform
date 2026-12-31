@@ -287,6 +287,12 @@ data:
                       "color": "green",
                       "text": "UP"
                     }
+                    {{- if .Values.grafana.clusterProvisioning }},
+                    "2": {
+                      "color": "blue",
+                      "text": "Sleeping"
+                    }
+                    {{- end }}
                   },
                   "type": "value"
                 }
@@ -315,6 +321,9 @@ data:
             "y": 0
           },
           "id": 1,
+          {{- if .Values.grafana.clusterProvisioning }}
+          "description": "Knative endpoints are checked using TLS and route status. Sleeping means the route is ready and its serving revisions are scaled to zero.",
+          {{- end }}
           "options": {
             "colorMode": "background",
             "graphMode": "area",
@@ -335,7 +344,9 @@ data:
           "targets": [
             {
 {{- if .Values.grafana.clusterProvisioning }}
-              "expr": "max by (host) (platform_endpoint_up{access=\"private\"})",
+              "expr": "max by (host) (2 * (platform_endpoint_sleeping{access=\"private\"} == 1) or on (host) platform_endpoint_up{access=\"private\"})",
+              "instant": true,
+              "range": false,
 {{- else }}
               "expr": "max by (http_url) (httpcheck_status_ratio{http_status_class=\"2xx\"})",
 {{- end }}

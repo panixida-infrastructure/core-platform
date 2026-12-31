@@ -16,6 +16,7 @@ NAMESPACE = "envoy-gateway-system"
 PRIVATE_GATEWAY = f"core-platform-https.{NAMESPACE}.svc"
 GATEWAYS = {"core-platform": "private", "core-platform-public": "public"}
 ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+KNATIVE_TARGETS = {"k8s.contabo.panixida.ru": ("headlamp", "headlamp-serving", "headlamp")}
 HEALTH_PATHS = {
     "grafana.contabo.panixida.ru": "/api/health",
     "identity.contabo.panixida.ru": "/realms/panixida/.well-known/openid-configuration",
@@ -28,21 +29,23 @@ HEALTH_PATHS = {
 HOST = re.compile(r"[a-z0-9-]+(?:\.[a-z0-9-]+)*\.panixida\.ru")
 
 
-def discover(gateway):
+def kube_get(path):
     conn = http.client.HTTPSConnection(
         "kubernetes.default.svc", timeout=3,
         context=ssl.create_default_context(cafile=ACCOUNT / "ca.crt"),
     )
     try:
-        conn.request("GET", f"/apis/gateway.networking.k8s.io/v1/namespaces/{NAMESPACE}/gateways/{gateway}",
+        conn.request("GET", path,
                      headers={"Authorization": "Bearer " + (ACCOUNT / "token").read_text().strip()})
         response = conn.getresponse()
         if response.status != 200:
-            raise ValueError(f"Gateway API returned HTTP {response.status}")
-        doc = json.load(response)
+            raise ValueError(f"Kubernetes API returned HTTP {response.status}")
+        return json.load(response)
     finally:
         conn.close()
-    return [(item["hostname"], GATEWAYS[gateway]) for item in doc["spec"]["listeners"]
+def discover(gateway):
+    doc = kube_get(f"/apis/gateway.networking.k8s.io/v1/namespaces/{NAMESPACE}/gateways/{gateway}")
+    return [(item["hostname"], GATEWAYS[gateway], item["name"]) for item in doc["spec"]["listeners"]
             if item["protocol"] == "HTTPS" and item["port"] == 443 and HOST.fullmatch(item.get("hostname", ""))]
 
 
@@ -60,8 +63,51 @@ class GatewayConnection(http.client.HTTPSConnection):
             raise
 
 
+def route_ready(namespace, name, listener=None):
+    route = kube_get(f"/apis/gateway.networking.k8s.io/v1/namespaces/{namespace}/httproutes/{name}")
+    for parent in route.get("status", {}).get("parents", []):
+        ref = parent["parentRef"]
+        if (ref["name"], ref.get("namespace"), ref.get("sectionName")) != ("core-platform", NAMESPACE, listener):
+            continue
+        ready = {c["type"] for c in parent.get("conditions", [])
+                 if c["status"] == "True" and c.get("observedGeneration") == route["metadata"]["generation"]}
+        return {"Accepted", "ResolvedRefs"} <= ready
+    return False
+
+
+def knative_state(host, access, listener):
+    namespace, name, route = KNATIVE_TARGETS[host]
+    if access != "private":
+        return False, False
+    with GatewayConnection(host, PRIVATE_GATEWAY) as conn:
+        conn.connect()
+    if not route_ready(namespace, route, listener) or not route_ready(namespace, f"{name}.{namespace}.svc.cluster.local"):
+        return False, False
+
+    service = kube_get(f"/apis/serving.knative.dev/v1/namespaces/{namespace}/services/{name}")
+    status = service.get("status", {})
+    if status.get("observedGeneration") != service["metadata"]["generation"] or not any(
+        c["type"] == "Ready" and c["status"] == "True" for c in status.get("conditions", [])
+    ):
+        return False, False
+    traffic = [target["revisionName"] for target in status.get("traffic", []) if target.get("percent", 0) > 0]
+    if not traffic:
+        return False, False
+    scales = [kube_get(f"/apis/autoscaling.internal.knative.dev/v1alpha1/namespaces/{namespace}/podautoscalers/{revision}")
+              .get("status", {}) for revision in traffic]
+    return True, all(scale.get("desiredScale") == scale.get("actualScale") == 0 for scale in scales)
+
+
 def check(target):
-    host, access = target
+    host, access, listener = target
+    if host in KNATIVE_TARGETS:
+        try:
+            ready, sleeping = knative_state(host, access, listener)
+        except (ValueError, KeyError, OSError, http.client.HTTPException) as error:
+            print(f"{host}: Knative probe failed ({type(error).__name__})", flush=True)
+            ready, sleeping = False, False
+        return host, access, int(ready), None, None, int(sleeping)
+
     started = time.monotonic()
     conn = GatewayConnection(host, PRIVATE_GATEWAY if access == "private" else host)
     try:
@@ -71,9 +117,9 @@ def check(target):
             ok = response.status == 200 or (response.status == 403 and b"<Code>AccessDenied</Code>" in response.read(8192))
         else:
             ok = 200 <= response.status < 400
-        return host, access, int(ok), response.status, time.monotonic() - started
+        return host, access, int(ok), response.status, time.monotonic() - started, None
     except (OSError, http.client.HTTPException):
-        return host, access, 0, 0, time.monotonic() - started
+        return host, access, 0, 0, time.monotonic() - started, None
     finally:
         conn.close()
 
@@ -89,11 +135,14 @@ def collect():
         else:
             discovery.append(f'platform_endpoint_discovery_up{{access="{access}"}} 1')
     with ThreadPoolExecutor(max_workers=8) as executor:
-        for host, access, up, status, duration in executor.map(check, sorted(targets)):
+        for host, access, up, status, duration, sleeping in executor.map(check, sorted(targets)):
             labels = f'host="{host}",access="{access}"'
             discovery.append(f"platform_endpoint_up{{{labels}}} {up}")
-            discovery.append(f"platform_endpoint_http_status_code{{{labels}}} {status}")
-            discovery.append(f"platform_endpoint_duration_seconds{{{labels}}} {duration:.3f}")
+            if sleeping is not None:
+                discovery.append(f"platform_endpoint_sleeping{{{labels}}} {sleeping}")
+            else:
+                discovery.append(f"platform_endpoint_http_status_code{{{labels}}} {status}")
+                discovery.append(f"platform_endpoint_duration_seconds{{{labels}}} {duration:.3f}")
     return discovery
 
 

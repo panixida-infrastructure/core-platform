@@ -1,4 +1,5 @@
 {
+  "replacedComponents": ["Headlamp", "Headlamp chart"],
   "namespaces": [
     "longhorn-system",
     "postgresql",
@@ -8,6 +9,22 @@
     "knative-serving"
   ],
   "components": [
+    {
+      "name": "Headlamp",
+      "installed": {
+        "kind": "knative-service",
+        "namespace": "headlamp",
+        "name": "headlamp-serving",
+        "imagePattern": "ghcr\\.io/headlamp-k8s/headlamp",
+        "tagPattern": "v?(\\d+\\.\\d+\\.\\d+)"
+      },
+      "source": {
+        "kind": "github",
+        "repo": "kubernetes-sigs/headlamp",
+        "pattern": "v?(\\d+\\.\\d+\\.\\d+)"
+      },
+      "note": ""
+    },
     {
       "name": "k0s",
       "installed": {
