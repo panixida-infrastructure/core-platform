@@ -123,16 +123,17 @@ class ContaboApps(unittest.TestCase):
             "traffic": [{"revisionName": "headlamp-serving-00001", "percent": 100}],
         }}
         scale = {"status": {"desiredScale": 0, "actualScale": 0}}
-        with patch.object(probes, "GatewayConnection") as connection, \
+        with patch.object(probes.socket, "create_connection") as connect, \
+                patch.object(probes.ssl, "create_default_context") as context, \
                 patch.object(probes, "route_ready", return_value=True) as ready, \
                 patch.object(probes, "kube_get", side_effect=[service, scale]):
             result = probes.check((host, "private", "headlamp-https"))
             self.assertEqual(result, (host, "private", 1, None, None, 1))
             self.assertEqual(ready.call_count, 2)
-            tls = connection.return_value.__enter__.return_value
-            self.assertEqual(tls.connect.call_count, 2)
-            tls.request.assert_not_called()
-            connection.return_value.request.assert_not_called()
+            self.assertEqual(connect.call_count, 2)
+            tls = context.return_value.wrap_socket.return_value
+            self.assertEqual(tls.close.call_count, 2)
+            tls.sendall.assert_not_called()
         with patch.object(probes, "GatewayConnection") as connection:
             self.assertEqual(probes.check((host, "public", "https")), (host, "public", 0, None, None, 0))
             connection.assert_not_called()
