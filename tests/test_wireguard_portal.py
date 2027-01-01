@@ -29,11 +29,11 @@ class AccessTests(unittest.TestCase):
     @patch.dict(os.environ, READER_SECRET="test", GROUP_ID="users")
     @patch.object(vpn, "request")
     @patch.object(vpn, "group_members")
-    def test_ci_membership_takes_precedence(self, group_members, request):
+    def test_user_and_ci_membership_grant_combined_access(self, group_members, request):
         request.side_effect = [{"access_token": "test"}, {"id": "ci"}]
         group_members.side_effect = [{"both": True, "user": True, "disabled": True},
                                      {"both": True, "ci": True, "disabled": False}]
-        self.assertEqual(vpn.members(), {"both": "ci", "user": "user", "ci": "ci"})
+        self.assertEqual(vpn.members(), {"both": "user", "user": "user", "ci": "ci"})
 
     @patch.dict(os.environ, READER_SECRET="test", GROUP_ID="users")
     @patch.object(vpn, "request")

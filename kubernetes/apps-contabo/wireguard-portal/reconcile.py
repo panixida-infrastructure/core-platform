@@ -70,7 +70,7 @@ def members():
     if ci_group is not None:
         for subject, enabled in group_members(ci_group["id"], auth).items():
             if enabled:
-                allowed[subject] = "ci"
+                allowed.setdefault(subject, "ci")
             else:
                 allowed.pop(subject, None)
     return allowed

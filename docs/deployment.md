@@ -137,9 +137,10 @@ forwarding or recursive DNS.
 
 For CI, run `python scripts/kubernetes/configure-vpn.py` to create `/vpn-ci` in
 the existing realm. After the VPN rollout, give a dedicated non-admin account
-direct membership in `/vpn-ci` and issue its peer through the portal as a VPN
+direct membership only in `/vpn-ci` and issue its peer through the portal as a VPN
 administrator. The peer can reach HTTPS on `sonar.contabo.panixida.ru` and DNS
-for that name. Membership in `/vpn-ci` takes precedence over `/vpn-users`.
+for that name. Accounts in both groups have the regular VPN access granted by
+`/vpn-users`, which includes SonarQube.
 Store the profile in GitHub Actions Secrets. Route only the SonarQube hostname
 through the VPN DNS and use `wg.contabo.panixida.ru:51821` as the public endpoint.
 
