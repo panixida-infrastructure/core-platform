@@ -146,6 +146,22 @@ spec:
           selector:
             matchLabels:
               kubernetes.io/metadata.name: quality
+    - name: sonarqube-ci-https
+      hostname: sonar.contabo.panixida.ru
+      protocol: HTTPS
+      port: 9443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: sonarqube-contabo-tls
+      allowedRoutes:
+        kinds:
+          - kind: HTTPRoute
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: quality
     - name: rustfs-https
       hostname: rustfs.contabo.panixida.ru
       protocol: HTTPS
@@ -231,6 +247,21 @@ spec:
     - name: https
       port: 443
       targetPort: 10443
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sonarqube-ci-https
+  namespace: envoy-gateway-system
+spec:
+  type: ClusterIP
+  selector:
+    gateway.envoyproxy.io/owning-gateway-name: core-platform
+    gateway.envoyproxy.io/owning-gateway-namespace: envoy-gateway-system
+  ports:
+    - name: https
+      port: 443
+      targetPort: 9443
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy

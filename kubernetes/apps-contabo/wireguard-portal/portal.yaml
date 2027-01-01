@@ -138,6 +138,13 @@ spec:
             limits: {memory: 64Mi}
           volumeMounts:
             - {name: config, mountPath: /app/config, readOnly: true}
+        - name: sonar-gateway
+          image: *socat
+          args: ["TCP4-LISTEN:8443,reuseaddr,fork,max-children=64", "TCP4:sonarqube-ci-https.envoy-gateway-system.svc:443"]
+          securityContext: *restricted
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
       volumes:
         - name: config
           configMap:

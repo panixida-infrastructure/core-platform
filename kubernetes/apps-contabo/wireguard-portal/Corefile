@@ -6,3 +6,12 @@
         no_reverse
     }
 }
+
+.:5353 {
+    hosts /dev/null {
+        10.78.0.1 sonar.contabo.panixida.ru
+        ttl 30
+        reload 0
+        no_reverse
+    }
+}

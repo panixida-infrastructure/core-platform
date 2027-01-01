@@ -21,6 +21,9 @@ spec:
     - name: core-platform
       namespace: envoy-gateway-system
       sectionName: sonarqube-https
+    - name: core-platform
+      namespace: envoy-gateway-system
+      sectionName: sonarqube-ci-https
   hostnames:
     - sonar.contabo.panixida.ru
   rules:

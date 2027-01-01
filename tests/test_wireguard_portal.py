@@ -19,31 +19,50 @@ spec.loader.exec_module(vpn)
 
 
 class AccessTests(unittest.TestCase):
-    @patch.dict(os.environ, READER_SECRET="test", GROUP_ID="test")
     @patch.object(vpn, "request")
     def test_all_membership_pages_are_checked(self, request):
-        request.side_effect = [{"access_token": "test"}, [{"id": "one", "enabled": False}],
+        request.side_effect = [[{"id": "one", "enabled": False}],
                                [{"id": "two", "enabled": True}], []]
-        self.assertEqual(vpn.members(), {"one": False, "two": True})
+        self.assertEqual(vpn.group_members("test", "Bearer test"), {"one": False, "two": True})
         self.assertIn("first=2", request.call_args.args[1])
+
+    @patch.dict(os.environ, READER_SECRET="test", GROUP_ID="users")
+    @patch.object(vpn, "request")
+    @patch.object(vpn, "group_members")
+    def test_ci_membership_takes_precedence(self, group_members, request):
+        request.side_effect = [{"access_token": "test"}, {"id": "ci"}]
+        group_members.side_effect = [{"both": True, "user": True, "disabled": True},
+                                     {"both": True, "ci": True, "disabled": False}]
+        self.assertEqual(vpn.members(), {"both": "ci", "user": "user", "ci": "ci"})
+
+    @patch.dict(os.environ, READER_SECRET="test", GROUP_ID="users")
+    @patch.object(vpn, "request")
+    @patch.object(vpn, "group_members", return_value={"user": True})
+    def test_rollout_before_ci_group_provisioning(self, group_members, request):
+        request.side_effect = [{"access_token": "test"}, None]
+        self.assertEqual(vpn.members(), {"user": "user"})
+        self.assertTrue(request.call_args.kwargs["allow_missing"])
+        group_members.assert_called_once_with("users", "Bearer test")
 
     @patch.object(vpn, "portal")
     @patch.object(vpn, "members")
     def test_revoke_every_key_on_disable_removal_and_retry(self, members, portal):
-        members.return_value = {"disabled": False, "ok": True}
-        users = [{"Identifier": name, "AuthSources": ["oauth"], "Disabled": name == "retry", "Locked": False}
-                 for name in ("disabled", "removed", "ok", "retry")]
+        members.return_value = {"ok": "user", "ci-admin": "ci", "ci": "ci"}
+        users = [{"Identifier": name, "AuthSources": ["oauth"], "Disabled": name == "retry", "Locked": False,
+                  "IsAdmin": name == "ci-admin"}
+                 for name in ("disabled", "removed", "ok", "retry", "ci-admin", "ci")]
         devices = [{"Identifier": f"key/{i}=", "UserIdentifier": name, "Disabled": name == "retry",
                     "Addresses": [f"10.78.0.{i}/24"], "ExtraAllowedIPs": []}
-                   for i, name in enumerate(("disabled", "disabled", "removed", "retry", "ok"), 2)]
+                   for i, name in enumerate(("disabled", "disabled", "removed", "retry", "ok", "ci-admin", "ci"), 2)]
         reads = {"interface/all": [vpn.INTERFACE | {"Disabled": False}], "user/all": users,
                  "peer/by-interface/wg-users": devices}
         portal.side_effect = lambda path, *args: reads.get(path)
-        self.assertEqual(vpn.reconcile(), ["key/6= 10.78.0.6/32"])
+        self.assertEqual(vpn.reconcile(), ["key/6= 10.78.0.6/32 user", "key/8= 10.78.0.8/32 ci"])
         updates = [c.args for c in portal.call_args_list if len(c.args) > 1]
-        self.assertEqual([u[0] for u in updates[:2]], ["user/by-id/disabled", "user/by-id/removed"])
-        self.assertTrue(all(u[2]["Disabled"] for u in updates[:2]))
-        self.assertEqual(updates[2:], [(f"peer/by-id/key%2F{i}%3D", "DELETE") for i in range(2, 6)])
+        self.assertEqual([u[0] for u in updates[:3]],
+                         ["user/by-id/disabled", "user/by-id/removed", "user/by-id/ci-admin"])
+        self.assertTrue(all(u[2]["Disabled"] for u in updates[:3]))
+        self.assertEqual(updates[3:], [(f"peer/by-id/key%2F{i}%3D", "DELETE") for i in (2, 3, 4, 5, 7)])
 
     @patch.object(vpn, "portal")
     @patch.object(vpn, "members", side_effect=TimeoutError)
@@ -61,18 +80,20 @@ class PortalTests(unittest.TestCase):
                      if "image: coredns/" in line)
         name = "vpn-dns-test-" + secrets.token_hex(6)
         self.addCleanup(subprocess.run, ["docker", "rm", "-f", name], capture_output=True)
+        public = [arg for port in (53, 5353) for protocol in ("udp", "tcp")
+                  for arg in ("-p", f"127.0.0.1::{port}/{protocol}")]
         subprocess.run(["docker", "run", "-d", "--name", name, "--cap-drop", "ALL", "--read-only",
                         "--cap-add", "NET_BIND_SERVICE", "--security-opt", "no-new-privileges",
                         "--user", "65532:65532", "--sysctl", "net.ipv4.ip_unprivileged_port_start=53",
-                        "-p", "127.0.0.1::53/udp", "-p", "127.0.0.1::53/tcp",
+                        *public,
                         "-v", f"{APP}/Corefile:/Corefile:ro", image, "-conf", "/Corefile"], check=True)
 
-        def query(host, tcp):
+        def query(host, tcp, port=53):
             labels = b"".join(bytes([len(part)]) + part.encode() for part in host.split("."))
             packet = struct.pack("!6H", 1, 256, 1, 0, 0, 0) + labels + b"\x00\x00\x01\x00\x01"
             with socket.socket(type=socket.SOCK_STREAM if tcp else socket.SOCK_DGRAM) as sock:
                 sock.settimeout(2)
-                sock.connect(("127.0.0.1", ports[tcp]))
+                sock.connect(("127.0.0.1", ports[port, tcp]))
                 if tcp:
                     sock.sendall(struct.pack("!H", len(packet)) + packet)
                     with sock.makefile("rb") as stream:
@@ -82,8 +103,9 @@ class PortalTests(unittest.TestCase):
                 return sock.recv(512)
 
         try:
-            ports = [int(subprocess.check_output(["docker", "port", name, "53/" + protocol],
-                                                 text=True).rsplit(":", 1)[1]) for protocol in ("udp", "tcp")]
+            ports = {(port, tcp): int(subprocess.check_output(["docker", "port", name, f"{port}/{protocol}"],
+                                                               text=True).rsplit(":", 1)[1])
+                     for port in (53, 5353) for tcp, protocol in ((False, "udp"), (True, "tcp"))}
         except subprocess.CalledProcessError:
             subprocess.run(["docker", "logs", name], check=False)
             raise
@@ -106,6 +128,11 @@ class PortalTests(unittest.TestCase):
                 response = query(host, tcp)
                 self.assertEqual(response[6:8], b"\x00\x00")
                 self.assertFalse(response[3] & 128)
+            response = query("sonar.contabo.panixida.ru", tcp, 5353)
+            self.assertEqual(response[6:8], b"\x00\x01")
+            self.assertEqual(response[-4:], socket.inet_aton("10.78.0.1"))
+            for host in ("identity.contabo.panixida.ru", "grafana.contabo.panixida.ru", "example.org"):
+                self.assertEqual(query(host, tcp, 5353)[6:8], b"\x00\x00")
 
     def test_real_interface_and_revocation(self):
         image = next(line.split()[1] for line in (APP / "portal.yaml").read_text().splitlines()
@@ -158,11 +185,13 @@ class PortalTests(unittest.TestCase):
             peer["UserIdentifier"] = "viewer"
             api("peer/new", "POST", peer)
             self.assertTrue(docker("exec", name, "wg", "show", "wg-users", "peers"))
-            with patch.object(vpn, "members", return_value={"viewer": True}):
-                binding, = vpn.reconcile()
-            docker("exec", "-i", name, "sh", "-c", "cat >/access/peers", data=binding + "\n")
-            time.sleep(6)
-            self.assertIn("10.78.0.", docker("exec", name, "nft", "list", "set", "inet", "user_vpn", "clients"))
-            with patch.object(vpn, "members", return_value={"viewer": False}):
+            for role, expected, blocked in (("user", "clients", "ci_clients"), ("ci", "ci_clients", "clients")):
+                with patch.object(vpn, "members", return_value={"viewer": role}):
+                    binding, = vpn.reconcile()
+                docker("exec", "-i", name, "sh", "-c", "cat >/access/peers", data=binding + "\n")
+                time.sleep(6)
+                self.assertIn("10.78.0.", docker("exec", name, "nft", "list", "set", "inet", "user_vpn", expected))
+                self.assertNotIn("10.78.0.", docker("exec", name, "nft", "list", "set", "inet", "user_vpn", blocked))
+            with patch.object(vpn, "members", return_value={}):
                 self.assertEqual(vpn.reconcile(), [])
             self.assertFalse(docker("exec", name, "wg", "show", "wg-users", "peers"))

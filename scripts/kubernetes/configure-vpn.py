@@ -11,7 +11,7 @@ CALLBACK = "https://vpn.contabo.panixida.ru/api/v0/auth/login/keycloak/callback"
 
 
 def configure(api):
-    for name in ("vpn-users", "vpn-admins"):
+    for name in ("vpn-users", "vpn-admins", "vpn-ci"):
         if not api(f"groups?search={name}&exact=true"):
             api("groups", "POST", {"name": name})
     group, = api("groups?search=vpn-users&exact=true")
@@ -63,6 +63,9 @@ def verify_reader(port, values):
                       "client_secret": values["reader"]})
     token = request(port, "/realms/panixida/protocol/openid-connect/token", None, "POST", form)
     path = f"{REALM}/groups/{values['group-id']}/members?max=1&briefRepresentation=false"
+    request(port, path, token["access_token"], "GET", None)
+    group = request(port, f"{REALM}/group-by-path/vpn-ci", token["access_token"], "GET", None)
+    path = f"{REALM}/groups/{group['id']}/members?max=1&briefRepresentation=false"
     request(port, path, token["access_token"], "GET", None)
 
 

@@ -313,7 +313,10 @@ class ContaboApps(unittest.TestCase):
             route = self.resource(owner, "HTTPRoute", owner)["spec"]
             host, = route["hostnames"]
             self.assertIn(host, config["data"]["Corefile"].split())
-            self.assertEqual(route["parentRefs"], [{"name": "core-platform", "namespace": ns, "sectionName": section}])
+            parents = [{"name": "core-platform", "namespace": ns, "sectionName": section}]
+            if owner == "sonarqube":
+                parents.append({"name": "core-platform", "namespace": ns, "sectionName": "sonarqube-ci-https"})
+            self.assertEqual(route["parentRefs"], parents)
             self.assertNotIn(host, [listener.get("hostname") for listener in public["listeners"]])
             tls, = [x for x in private["listeners"] if x["name"] == section]
             self.assertEqual((tls["hostname"], tls["protocol"], tls["port"]), (host, "HTTPS", 443))
@@ -350,6 +353,35 @@ class ContaboApps(unittest.TestCase):
                 "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": ns}},
                 "podSelector": {"matchLabels": {"gateway.envoyproxy.io/owning-gateway-name": "core-platform"}},
             }])
+
+    def test_ci_vpn_only_relays_to_sonarqube(self):
+        ns = "envoy-gateway-system"
+        service = self.resource("envoy-gateway", "Service", "sonarqube-ci-https")
+        self.assertEqual(service["metadata"]["namespace"], ns)
+        self.assertEqual(service["spec"]["type"], "ClusterIP")
+        self.assertEqual(service["spec"]["selector"], {
+            "gateway.envoyproxy.io/owning-gateway-name": "core-platform",
+            "gateway.envoyproxy.io/owning-gateway-namespace": ns,
+        })
+        port, = service["spec"]["ports"]
+        self.assertEqual(port["port"], 443)
+
+        private = self.resource("envoy-gateway", "Gateway", "core-platform")["spec"]
+        listener, = [item for item in private["listeners"] if item["port"] == port["targetPort"]]
+        self.assertEqual((listener["name"], listener["hostname"], listener["protocol"]),
+                         ("sonarqube-ci-https", "sonar.contabo.panixida.ru", "HTTPS"))
+        self.assertEqual(listener["tls"], {
+            "mode": "Terminate", "certificateRefs": [{"name": "sonarqube-contabo-tls"}],
+        })
+        self.assertEqual(listener["allowedRoutes"], {
+            "kinds": [{"kind": "HTTPRoute"}],
+            "namespaces": {"from": "Selector", "selector": {"matchLabels": {"kubernetes.io/metadata.name": "quality"}}},
+        })
+
+        pod = self.resource("wireguard-portal", "Deployment", "wireguard-portal")["spec"]["template"]["spec"]
+        relay, = [container for container in pod["containers"] if container["name"] == "sonar-gateway"]
+        self.assertTrue(relay["args"][0].startswith("TCP4-LISTEN:8443,"))
+        self.assertEqual(relay["args"][1], f"TCP4:{service['metadata']['name']}.{ns}.svc:443")
 
     def test_grafana(self):
         server, = self.resource("grafana", "Deployment", "grafana")["spec"]["template"]["spec"]["containers"]
