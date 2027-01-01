@@ -11,6 +11,7 @@ from urllib.parse import quote, urlencode
 
 
 KEYCLOAK = "keycloak.identity.svc:8080"
+REALM = "/admin/realms/panixida"
 ADMIN = "sync@wgportal.local"
 NETWORK = IPv4Network("10.78.0.0/24")
 INTERFACE = {
@@ -27,12 +28,12 @@ INTERFACE = {
 }
 
 
-def request(host, path, auth, method="GET", body=None, content_type="application/json"):
+def request(host, path, auth, method="GET", body=None, content_type="application/json", *, allow_missing=False):
     conn = HTTPConnection(host, timeout=5)
     try:
         conn.request(method, path, body, {"Authorization": auth, "Content-Type": content_type})
         response = conn.getresponse()
-        if response.status == 204:
+        if response.status == 204 or (allow_missing and response.status == 404):
             return None
         if response.status != 200:
             raise RuntimeError(f"{host} returned HTTP {response.status}")
@@ -41,16 +42,12 @@ def request(host, path, auth, method="GET", body=None, content_type="application
         conn.close()
 
 
-def members():
-    form = urlencode({"grant_type": "client_credentials", "client_id": "wireguard-reader",
-                      "client_secret": os.environ["READER_SECRET"]})
-    token = request(KEYCLOAK, "/realms/panixida/protocol/openid-connect/token", "",
-                    "POST", form, "application/x-www-form-urlencoded")["access_token"]
-    group = quote(os.environ["GROUP_ID"], safe="")
-    path = f"/admin/realms/panixida/groups/{group}/members?briefRepresentation=false"
+def group_members(group_id, auth):
+    group = quote(group_id, safe="")
+    path = f"{REALM}/groups/{group}/members?briefRepresentation=false"
     users = {}
     while True:
-        page = request(KEYCLOAK, f"{path}&first={len(users)}&max=100", f"Bearer {token}")
+        page = request(KEYCLOAK, f"{path}&first={len(users)}&max=100", auth)
         if not isinstance(page, list):
             raise ValueError("Invalid group page")
         if not page:
@@ -59,6 +56,24 @@ def members():
             if user["id"] in users or type(user["enabled"]) is not bool:
                 raise ValueError("Inconsistent group page")
             users[user["id"]] = user["enabled"]
+
+
+def members():
+    form = urlencode({"grant_type": "client_credentials", "client_id": "wireguard-reader",
+                      "client_secret": os.environ["READER_SECRET"]})
+    token = request(KEYCLOAK, "/realms/panixida/protocol/openid-connect/token", "",
+                    "POST", form, "application/x-www-form-urlencoded")["access_token"]
+    auth = f"Bearer {token}"
+    allowed = {subject: "user" for subject, enabled in group_members(os.environ["GROUP_ID"], auth).items()
+               if enabled}
+    ci_group = request(KEYCLOAK, f"{REALM}/group-by-path/vpn-ci", auth, allow_missing=True)
+    if ci_group is not None:
+        for subject, enabled in group_members(ci_group["id"], auth).items():
+            if enabled:
+                allowed.setdefault(subject, "ci")
+            else:
+                allowed.pop(subject, None)
+    return allowed
 
 
 def portal(path, method="GET", body=None):
@@ -82,7 +97,7 @@ def reconcile():
     ensure_interface()
     users = portal("user/all")
     allowed = members()
-    active = set()
+    active = {}
     for user in users:
         subject = user["Identifier"]
         if subject == ADMIN:
@@ -91,25 +106,29 @@ def reconcile():
             raise ValueError("Unexpected local account")
         if user["Disabled"] or user["Locked"]:
             continue
-        if allowed.get(subject):
-            active.add(subject)
+        access = allowed.get(subject)
+        if access and not (access == "ci" and user["IsAdmin"]):
+            active[subject] = access
         else:
             portal("user/by-id/" + quote(subject, safe=""), "PUT",
                    user | {"Disabled": True, "DisabledReason": "Keycloak access revoked"})
             print("Disabled a VPN account")
 
     bindings = []
+    addresses = set()
     for peer in portal("peer/by-interface/wg-users"):
         key = peer["Identifier"]
-        if peer["UserIdentifier"] not in active:
+        access = active.get(peer["UserIdentifier"])
+        if access is None:
             portal("peer/by-id/" + quote(key, safe=""), "DELETE")
             print("Revoked a VPN key")
         elif not peer["Disabled"]:
             address, = peer["Addresses"]
             ip = IPv4Interface(address).ip
-            if ip not in NETWORK or peer["ExtraAllowedIPs"]:
+            if ip not in NETWORK or ip in addresses or peer["ExtraAllowedIPs"]:
                 raise ValueError("Unexpected peer routes")
-            bindings.append(f"{key} {ip}/32")
+            addresses.add(ip)
+            bindings.append(f"{key} {ip}/32 {access}")
     return bindings
 
 

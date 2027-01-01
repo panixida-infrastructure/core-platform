@@ -33,7 +33,7 @@ auth:
       pkce_method: S256
       extra_scopes: [profile, email]
       registration_enabled: true
-      allowed_user_groups: [/vpn-users]
+      allowed_user_groups: [/vpn-users, /vpn-ci]
       field_map:
         user_identifier: sub
         user_groups: groups
