@@ -8,7 +8,6 @@ global:
       identity: identity-https
       secrets: secrets-https
       grafana: grafana-https
-      sonar: sonar-https
 
 keycloak:
   enabled: true
@@ -65,57 +64,6 @@ grafana:
       memory: 128Mi
     limits:
       memory: 768Mi
-
-sonarqube:
-  enabled: true
-  namespace: quality
-  host: sonar.panixida.ru
-  image: public.ecr.aws/docker/library/sonarqube:26.10.0.133078-community
-  branchPlugin:
-    enabled: true
-    sourceCommit: ed7e51aa1b4246cc3387cd288743dcd9f9e9a4e1
-    jarName: sonarqube-community-branch-plugin-26.10.0.jar
-    jarUrl: https://github.com/mc1arke/sonarqube-community-branch-plugin/releases/download/26.10.0/sonarqube-community-branch-plugin-26.10.0.jar
-    jarSha256: bba05997898782d765a981757f091dd0cd1ace8fd5c30955453a0d21f1b1b909
-    webappUrl: https://github.com/mc1arke/sonarqube-community-branch-plugin/releases/download/26.10.0/sonarqube-webapp.zip
-    webappSha256: 8878540a4b7dda2a2b7e275c48f93eddef856dd94208a6d9065f3ab5e5fa750d
-  newCodeDays: 30
-  prCleanup:
-    enabled: true
-    schedule: "* * * * *"
-    image: python:3.14.8-slim@sha256:a2b82f3c48559aa0a8446d9af49826b6e2b2016f4cd2afabfe6013ec53729170
-  secretName: sonarqube-secrets
-  externalSecrets:
-    enabled: true
-    refreshInterval: 1h
-    serviceAccountName: sonarqube-external-secrets
-    secretStoreName: sonarqube
-    openbao:
-      server: http://openbao.secrets.svc.cluster.local:8200
-      path: secret
-      version: v2
-      authMountPath: kubernetes
-      role: sonarqube
-      remoteKey: core-platform/sonarqube
-  githubIntegration:
-    enabled: true
-    key: GitHub
-    apiUrl: https://api.github.com
-  javaOpts:
-      # Temurin 25.0.5 includes the fix for native heap trimmer lock ordering.
-      web: -Xms128m -Xmx384m -XX:TrimNativeHeapInterval=300000
-      ce: -Xms128m -Xmx384m -XX:TrimNativeHeapInterval=300000
-      search: -Xms512m -Xmx512m -XX:MaxDirectMemorySize=128m -XX:TrimNativeHeapInterval=300000
-  persistence:
-    enabled: true
-  storageClassName: nvme.network-drives.csi.timeweb.cloud
-  storageSize: 10Gi
-  resources:
-    requests:
-      cpu: 500m
-      memory: 2560Mi
-    limits:
-      memory: 4Gi
 
 observability:
   enabled: true
@@ -180,7 +128,6 @@ observability:
     - https://identity.panixida.ru
     - https://secrets.panixida.ru
     - https://grafana.panixida.ru
-    - https://sonar.panixida.ru
     - https://dev.api.dotnet-template.panixida.ru/health
     - https://api.dotnet-template.panixida.ru/health
     - https://dev.api.tactical-heroes.panixida.ru/health

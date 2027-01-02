@@ -252,8 +252,7 @@ jobs:
             observability/victoriametrics \
             observability/victorialogs \
             observability/victoriatraces \
-            observability/alertmanager \
-            quality/sonarqube; do
+            observability/alertmanager; do
             namespace="${workload%/*}"
             name="${workload#*/}"
             if kubectl get statefulset -n "$namespace" "$name" >/dev/null 2>&1; then
@@ -282,7 +281,6 @@ jobs:
           delete_pending_pvc observability data-victorialogs-0
           delete_pending_pvc observability data-victoriatraces-0
           delete_pending_pvc observability data-alertmanager-0
-          delete_pending_pvc quality sonarqube-data-sonarqube-0
 
           values_file="$(mktemp)"
           trap 'rm -f "$values_file"' EXIT

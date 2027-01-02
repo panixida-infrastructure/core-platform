@@ -17,7 +17,7 @@ affinity:
         podAffinityTerm:
           topologyKey: kubernetes.io/hostname
           namespaces:
-            - {{ .Values.sonarqube.namespace | quote }}
+            - "quality"
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: sonarqube

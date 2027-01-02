@@ -304,114 +304,11 @@ data:
       ensure_groups_mapper "$uuid"
     }
 
-    create_saml_sonarqube_client() {
-      delete_client sonarqube
-
-      cat >/tmp/sonarqube-client.json <<'EOF'
-    {
-      "clientId": "sonarqube",
-      "name": "SonarQube",
-      "protocol": "saml",
-      "enabled": true,
-      "publicClient": false,
-      "frontchannelLogout": false,
-      "redirectUris": ["https://sonar.panixida.ru/oauth2/callback/saml"],
-      "baseUrl": "https://sonar.panixida.ru",
-      "adminUrl": "https://sonar.panixida.ru",
-      "attributes": {
-        "saml.assertion.signature": "true",
-        "saml.authnstatement": "true",
-        "saml.client.signature": "false",
-        "saml.encrypt": "false",
-        "saml.force.post.binding": "true",
-        "saml.force.name.id.format": "false",
-        "saml.multivalued.roles": "false",
-        "saml.onetimeuse.condition": "false",
-        "saml.server.signature": "true",
-        "saml.server.signature.keyinfo.ext": "false",
-        "saml_name_id_format": "username"
-      }
-    }
-    EOF
-
-      "$kc" create clients -r "$realm" -f /tmp/sonarqube-client.json >/dev/null
-      uuid="$(client_uuid sonarqube)"
-
-      cat >/tmp/sonarqube-login-mapper.json <<'EOF'
-    {
-      "name": "Login",
-      "protocol": "saml",
-      "protocolMapper": "saml-user-property-mapper",
-      "config": {
-        "user.attribute": "username",
-        "friendly.name": "login",
-        "attribute.name": "login",
-        "attribute.nameformat": "Basic"
-      }
-    }
-    EOF
-      "$kc" create "clients/$uuid/protocol-mappers/models" -r "$realm" -f /tmp/sonarqube-login-mapper.json >/dev/null
-
-      cat >/tmp/sonarqube-name-mapper.json <<'EOF'
-    {
-      "name": "Name",
-      "protocol": "saml",
-      "protocolMapper": "saml-user-property-mapper",
-      "config": {
-        "user.attribute": "username",
-        "friendly.name": "name",
-        "attribute.name": "name",
-        "attribute.nameformat": "Basic"
-      }
-    }
-    EOF
-      "$kc" create "clients/$uuid/protocol-mappers/models" -r "$realm" -f /tmp/sonarqube-name-mapper.json >/dev/null
-
-      cat >/tmp/sonarqube-email-mapper.json <<'EOF'
-    {
-      "name": "Email",
-      "protocol": "saml",
-      "protocolMapper": "saml-user-property-mapper",
-      "config": {
-        "user.attribute": "email",
-        "friendly.name": "email",
-        "attribute.name": "email",
-        "attribute.nameformat": "Basic"
-      }
-    }
-    EOF
-      "$kc" create "clients/$uuid/protocol-mappers/models" -r "$realm" -f /tmp/sonarqube-email-mapper.json >/dev/null
-
-      cat >/tmp/sonarqube-groups-mapper.json <<'EOF'
-    {
-      "name": "Groups",
-      "protocol": "saml",
-      "protocolMapper": "saml-group-membership-mapper",
-      "config": {
-        "single": "true",
-        "full.path": "false",
-        "friendly.name": "groups",
-        "attribute.name": "groups",
-        "attribute.nameformat": "Basic"
-      }
-    }
-    EOF
-      "$kc" create "clients/$uuid/protocol-mappers/models" -r "$realm" -f /tmp/sonarqube-groups-mapper.json >/dev/null
-
-      rm -f /tmp/sonarqube-client.json \
-        /tmp/sonarqube-login-mapper.json \
-        /tmp/sonarqube-name-mapper.json \
-        /tmp/sonarqube-email-mapper.json \
-        /tmp/sonarqube-groups-mapper.json
-    }
-
     ensure_group platform-admins
     ensure_group platform-viewers
-    ensure_group sonar-administrators
 
     for platform_admin_user in ${KEYCLOAK_PLATFORM_ADMIN_USERS:-}; do
       ensure_user_group "$platform_admin_user" platform-admins
-      ensure_user_group "$platform_admin_user" sonar-administrators
     done
 
     for platform_viewer_user in ${KEYCLOAK_PLATFORM_VIEWER_USERS:-}; do
@@ -523,7 +420,6 @@ data:
     upsert_oidc_client kargo /tmp/kargo-client.json
     ensure_groups_scope_for_client "$(client_uuid kargo)"
 
-    create_saml_sonarqube_client
 
     rm -f /tmp/argocd-client.json /tmp/kubernetes-client.json /tmp/grafana-client.json /tmp/openbao-client.json /tmp/kargo-client.json \
       /tmp/groups-client-scope.json /tmp/groups-client-scope-mapper.json

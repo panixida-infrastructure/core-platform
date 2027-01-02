@@ -27,7 +27,6 @@ spec:
         valuesObject:
           keycloak: {enabled: false}
           openbao: {enabled: false}
-          sonarqube: {enabled: false}
           observability:
             enabled: false
             releases:
