@@ -1,0 +1,61 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dotnet-template-development
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "4"
+    kargo.akuity.io/authorized-stage: development-applications:dotnet-template
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/charts/contabo-development
+      helm:
+        releaseName: dotnet-template-development
+        valuesObject:
+          app:
+            configuration: applications/dotnet-template/contabo-development
+            registry: applications/dotnet-template/registry
+            secretName: dotnet-template-api-env
+            registryName: dotnet-template-registry
+    - repoURL: https://github.com/panixida-infrastructure/ci-cd.git
+      targetRevision: main
+      path: charts/application
+      helm:
+        releaseName: dotnet-template-development
+        valueFiles:
+          - $values/deploy/helm/dotnet-template/values.yaml
+          - $values/deploy/helm/dotnet-template/values-development.yaml
+          - $values/deploy/helm/dotnet-template/images-development.yaml
+        valuesObject:
+          externalSecrets:
+            enabled: false
+          gateway:
+            name: core-platform-public
+          env:
+            values:
+              OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability.svc.cluster.local:4317
+              OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+              OTEL_LOGS_EXPORTER: none
+    - repoURL: https://github.com/panixida-templates/dotnet-backend-template.git
+      targetRevision: development
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dotnet-template-development
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+      - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m

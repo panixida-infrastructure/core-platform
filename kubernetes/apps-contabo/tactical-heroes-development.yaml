@@ -1,0 +1,86 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tactical-heroes-development
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "4"
+    kargo.akuity.io/authorized-stage: development-applications:tactical-heroes-api
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/charts/contabo-development
+      helm:
+        releaseName: tactical-heroes-development
+        valuesObject:
+          app:
+            configuration: applications/tactical-heroes-api/contabo-development
+            registry: applications/tactical-heroes-api/registry
+            secretName: tactical-heroes-api-env
+            registryName: tactical-heroes-api-registry
+            backplane: true
+    - repoURL: https://github.com/panixida-infrastructure/ci-cd.git
+      targetRevision: main
+      path: charts/application
+      helm:
+        releaseName: tactical-heroes-api-development
+        valueFiles:
+          - $values/deploy/helm/tactical-heroes-api/values.yaml
+          - $values/deploy/helm/tactical-heroes-api/values-development.yaml
+          - $values/deploy/helm/tactical-heroes-api/images-development.yaml
+        valuesObject:
+          externalSecrets:
+            enabled: false
+          gateway:
+            name: core-platform-public
+          env:
+            values:
+              OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability.svc.cluster.local:4317
+              OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+              OTEL_LOGS_EXPORTER: none
+    - repoURL: https://github.com/tactical-heroes/api.git
+      targetRevision: development
+      ref: values
+    - repoURL: https://valkey.io/valkey-helm/
+      chart: valkey
+      targetRevision: "1.1.1"
+      helm:
+        releaseName: tactical-heroes-development-backplane
+        valuesObject:
+          fullnameOverride: tactical-heroes-development-backplane
+          auth:
+            enabled: true
+            usersExistingSecret: tactical-heroes-development-backplane
+            aclUsers:
+              default:
+                permissions: "&* +@connection +@pubsub +info +role"
+          extraConfig: |
+            save ""
+            appendonly no
+            maxmemory 32mb
+            maxmemory-policy noeviction
+          resources:
+            requests:
+              cpu: 25m
+              memory: 48Mi
+            limits:
+              memory: 128Mi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: tactical-heroes-development
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+      - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m

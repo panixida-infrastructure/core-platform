@@ -170,6 +170,8 @@ class ContaboApps(unittest.TestCase):
             namespaces = [ns, "tactical-heroes-admin-development"]
             if name == "core-platform":
                 namespaces.append("headlamp")
+            else:
+                namespaces += ["tactical-heroes-development", "dotnet-template-development"]
             self.assertCountEqual(rule["values"], namespaces)
         internal = self.resource(app, "Gateway", "core-platform")["spec"]
         self.assertNotIn("infrastructure", internal)
@@ -227,6 +229,42 @@ class ContaboApps(unittest.TestCase):
                 self.assertFalse(automated.get("allowEmpty"))
                 self.assertIn("PruneLast=true", policy["syncOptions"])
                 self.assertNotIn("Prune=false", policy["syncOptions"])
+
+    def test_development_cutover(self):
+        public = self.resource("envoy-gateway", "Gateway", "core-platform-public")["spec"]
+        releases = {
+            "tactical-heroes-development": "tactical-heroes-api",
+            "tactical-heroes-admin-development": "tactical-heroes-admin",
+            "dotnet-template-development": "dotnet-template",
+        }
+        for namespace, release in releases.items():
+            with self.subTest(application=namespace):
+                app = self.apps[namespace]
+                self.assertEqual(app["spec"]["destination"]["namespace"], namespace)
+                self.assertEqual(app["metadata"]["annotations"]["kargo.akuity.io/authorized-stage"],
+                                 f"development-applications:{release}")
+                store = self.resource(namespace, "SecretStore", "openbao")["spec"]
+                self.assertEqual(store["controller"], namespace)
+                provider = store["provider"]["vault"]
+                self.assertTrue(provider["server"].startswith("https://"))
+                self.assertEqual(provider["auth"]["kubernetes"]["role"], f"contabo-{namespace}")
+                route, = [r["spec"] for r in self.resources[namespace] if r["kind"] == "HTTPRoute"
+                          and any(rule.get("backendRefs") for rule in r["spec"]["rules"])]
+                parent, = route["parentRefs"]
+                self.assertEqual(parent["name"], "core-platform-public")
+                listener, = [listener for listener in public["listeners"] if listener["name"] == parent["sectionName"]]
+                certificate = self.resource("envoy-gateway", "Certificate", namespace)["spec"]
+                self.assertEqual(certificate["dnsNames"], route["hostnames"])
+                self.assertEqual(listener["tls"]["certificateRefs"], [{"name": certificate["secretName"]}])
+                self.assertEqual(listener["allowedRoutes"]["namespaces"]["selector"]["matchLabels"],
+                                 {"kubernetes.io/metadata.name": namespace})
+
+                stage = self.resource("development-kargo", "Stage", release)
+                warehouse = self.resource("development-kargo", "Warehouse", release)["spec"]
+                self.assertEqual(len(warehouse["subscriptions"]), 2)
+                steps = stage["spec"]["promotionTemplate"]["spec"]["steps"]
+                self.assertEqual(steps[0]["config"]["checkout"][0]["branch"], "development")
+                self.assertEqual(steps[-1]["config"]["apps"], [{"name": namespace, "namespace": "argocd"}])
 
     def test_prune_protection(self):
         policy, = [r for r in self.entries if r["kind"] == "ValidatingAdmissionPolicy"]

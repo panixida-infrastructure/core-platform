@@ -373,6 +373,49 @@ Check both SecretStores and all five ExternalSecrets, the migration, readiness
 and the Kargo stage. Never enable both senders or both promotion policies together.
 For rollback, stop Contabo and reconcile queued deliveries before resuming Timeweb.
 
+### Contabo development cutover
+
+Tactical Heroes API, Tactical Heroes Admin and .NET Backend Template use their
+existing `development` image values, hostnames and release branches. Contabo Kargo
+promotes the app and migrator tags together in `development-applications`.
+The Timeweb GitOps applications for these environments pause auto-sync and
+promotion when the cutover configuration merges.
+
+1. Let Argo CD create the Contabo namespaces and the scoped secret controllers.
+   Finish Timeweb development promotions. Scale the three Timeweb development
+   deployments to zero and wait for their pods to terminate. Check that other
+   writers and in-flight uploads have finished before reconciling data.
+2. Check the final copies of `tactical_heroes_dev` and `dotnet_template_dev` in
+   Contabo and verify database ownership and schema permissions. Reconcile the
+   Tactical Heroes development objects and their version IDs before enabling the
+   API. Keep the original OAuth signing and encryption certificates and service
+   client credentials. The Admin and API use the same Tactical Heroes database.
+3. In Contabo OpenBao, stage the environment values at
+   `applications/{tactical-heroes-api,tactical-heroes-admin,dotnet-template}/contabo-development`.
+   Set all three PostgreSQL connection strings to
+   `postgres-rw.postgresql.svc.cluster.local` with TLS and credentials for the
+   restored databases. Point the API's File Manager to `https://s3.panixida.ru`
+   with credentials scoped to its development objects. Set `BACKPLANE_PASSWORD`
+   to 32 random bytes encoded as lowercase hex. External Secrets generates the
+   API connection string for the private development SignalR backplane. Keep
+   environment values and credentials in OpenBao.
+4. With the Contabo admin context active, run
+   `python scripts/kubernetes/configure-openbao.py --development-from-timeweb <timeweb-context>`.
+   The script checks the stopped development deployments and promotions, the
+   staged database destinations and the RustFS configuration before granting
+   access. Check the SecretStores, the migration jobs and the deployments.
+5. Run the OpenTofu Plan workflow for `dns`. Expect three existing A records
+   to move to Contabo node A and three new records for node B. Apply `dns`
+   after the applications are ready. The public listener serves HTTP-01
+   challenges after the DNS change. If HTTPS needs to be ready before cutover,
+   seed the matching valid certificates in Contabo first. Check HTTPS on both
+   gateways, Admin login, the API and Template health endpoints, a SignalR
+   session, both directions of a presigned file transfer and a Kargo promotion.
+
+For rollback, stop the Contabo development workloads and promotions, reconcile
+any writes before resuming Timeweb and re-point both sets of A records. Keep the
+original Timeweb databases available until validation finishes.
+
 ### Contabo metrics
 
 The [metrics application](../kubernetes/apps-contabo/metrics.yaml) collects kubelet,

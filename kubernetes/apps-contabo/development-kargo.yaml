@@ -1,0 +1,64 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: development-kargo
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/panixida-infrastructure/core-platform.git
+    targetRevision: main
+    path: kubernetes/charts/contabo-development
+    helm:
+      releaseName: development-kargo
+      valuesObject:
+        releases:
+          - name: tactical-heroes-api
+            application: tactical-heroes-development
+            repo: https://github.com/tactical-heroes/api.git
+            valuesFile: deploy/helm/tactical-heroes-api/images-development.yaml
+            registry: applications/tactical-heroes-api/registry
+            images:
+              - repo: ghcr.io/panixida/tactical-heroes/api
+                key: image.tag
+              - repo: ghcr.io/panixida/tactical-heroes/ef-migrator
+                key: migrations.image.tag
+          - name: tactical-heroes-admin
+            application: tactical-heroes-admin-development
+            repo: https://github.com/tactical-heroes/admin.git
+            valuesFile: deploy/helm/tactical-heroes-admin/images-development.yaml
+            registry: applications/tactical-heroes-admin/registry
+            images:
+              - repo: ghcr.io/panixida/tactical-heroes/admin
+                key: image.tag
+              - repo: ghcr.io/panixida/tactical-heroes/admin-ef-migrator
+                key: migrations.image.tag
+          - name: dotnet-template
+            application: dotnet-template-development
+            repo: https://github.com/panixida-templates/dotnet-backend-template.git
+            valuesFile: deploy/helm/dotnet-template/images-development.yaml
+            registry: applications/dotnet-template/registry
+            images:
+              - repo: ghcr.io/panixida-templates/dotnet-backend-template/api
+                key: image.tag
+              - repo: ghcr.io/panixida-templates/dotnet-backend-template/ef-migrator
+                key: migrations.image.tag
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: development-applications
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+      - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m

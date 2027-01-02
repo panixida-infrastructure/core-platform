@@ -29,6 +29,7 @@ spec:
     namespace: tactical-heroes-development
   syncPolicy:
     automated:
+      enabled: false
       prune: true
       selfHeal: true
     syncOptions:

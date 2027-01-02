@@ -4,19 +4,16 @@ data "twc_dns_zone" "panixida_ru" {
 
 locals {
   timeweb_records = {
-    identity                  = "identity"
-    secrets                   = "secrets"
-    grafana                   = "grafana"
-    argocd                    = "argocd"
-    k8s                       = "k8s"
-    kargo                     = "kargo"
-    dotnet_template_api       = "api.dotnet-template"
-    dotnet_template_api_dev   = "dev.api.dotnet-template"
-    tactical_heroes_api       = "api.tactical-heroes"
-    tactical_heroes_api_dev   = "dev.api.tactical-heroes"
-    tactical_heroes_admin     = "tactical-heroes"
-    tactical_heroes_admin_dev = "dev.tactical-heroes"
-    universal_parser_demo     = "universal-parser"
+    identity              = "identity"
+    secrets               = "secrets"
+    grafana               = "grafana"
+    argocd                = "argocd"
+    k8s                   = "k8s"
+    kargo                 = "kargo"
+    dotnet_template_api   = "api.dotnet-template"
+    tactical_heroes_api   = "api.tactical-heroes"
+    tactical_heroes_admin = "tactical-heroes"
+    universal_parser_demo = "universal-parser"
   }
 }
 
@@ -175,6 +172,7 @@ output "timeweb_gateway_ipv4" {
 
 output "dns_records" {
   value = merge(
+    { for key, name in local.contabo_development_records : key => "${name}.panixida.ru" },
     { for key, name in local.timeweb_records : key => "${name}.panixida.ru" },
     {
       contabo_identity = "identity.contabo.panixida.ru"

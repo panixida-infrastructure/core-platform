@@ -14,6 +14,10 @@ spec:
             matchLabels:
               app.kubernetes.io/instance: metrics
               app.kubernetes.io/name: otel-collector
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: traces
+              app.kubernetes.io/name: otel-ingest
       ports:
         - port: 8428
         - port: 8080

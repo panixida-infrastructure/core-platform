@@ -1,0 +1,16 @@
+{{- range .Values.namespaces }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ . }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    {{- if eq . "development-applications" }}
+    kargo.akuity.io/project: "true"
+    {{- else }}
+    observability.panixida.ru/otlp: enabled
+    {{- end }}
+{{- end }}

@@ -46,15 +46,29 @@ extraVolumes:
       items:
         - key: ca.crt
           path: ca.crt
+  - name: metrics-ca
+    secret:
+      secretName: victoriametrics-tls
+      items:
+        - key: ca.crt
+          path: ca.crt
 extraVolumeMounts:
   - name: ca
     mountPath: /etc/otel/tls
+    readOnly: true
+  - name: metrics-ca
+    mountPath: /etc/otel/metrics-tls
     readOnly: true
 extraEnvs:
   - name: VT_PASSWORD
     valueFrom:
       secretKeyRef:
         name: victoriatraces-credentials
+        key: password
+  - name: VM_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: victoriametrics-credentials
         key: password
 alternateConfig:
   extensions:
@@ -64,6 +78,10 @@ alternateConfig:
       client_auth:
         username: collector
         password: ${env:VT_PASSWORD}
+    basic_auth/metrics:
+      client_auth:
+        username: collector
+        password: ${env:VM_PASSWORD}
   receivers:
     otlp:
       protocols:
@@ -89,6 +107,13 @@ alternateConfig:
         - key: deployment.environment
           action: delete
   exporters:
+    otlp_http/victoriametrics:
+      metrics_endpoint: https://victoriametrics.observability.svc.cluster.local:8428/opentelemetry/v1/metrics
+      compression: gzip
+      tls:
+        ca_file: /etc/otel/metrics-tls/ca.crt
+      auth:
+        authenticator: basic_auth/metrics
     otlp_http/victoriatraces:
       traces_endpoint: https://victoriatraces.observability.svc.cluster.local:10428/insert/opentelemetry/v1/traces
       compression: gzip
@@ -113,8 +138,12 @@ alternateConfig:
                 prometheus:
                   host: 0.0.0.0
                   port: 8888
-    extensions: [health_check, basic_auth/victoria]
+    extensions: [health_check, basic_auth/victoria, basic_auth/metrics]
     pipelines:
+      metrics:
+        receivers: [otlp]
+        processors: [memory_limiter, resource/core-platform]
+        exporters: [otlp_http/victoriametrics]
       traces:
         receivers: [otlp]
         processors: [memory_limiter, resource/core-platform]

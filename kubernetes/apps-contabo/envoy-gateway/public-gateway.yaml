@@ -88,6 +88,8 @@ spec:
                 values:
                   - envoy-gateway-system
                   - tactical-heroes-admin-development
+                  - tactical-heroes-development
+                  - dotnet-template-development
     - name: s3-https
       hostname: s3.panixida.ru
       protocol: HTTPS
@@ -102,3 +104,45 @@ spec:
           selector:
             matchLabels:
               kubernetes.io/metadata.name: rustfs
+    - name: api-dev-tactical-heroes-https
+      hostname: dev.api.tactical-heroes.panixida.ru
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: tactical-heroes-development-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: tactical-heroes-development
+    - name: tactical-heroes-admin-dev-https
+      hostname: dev.tactical-heroes.panixida.ru
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: tactical-heroes-admin-development-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: tactical-heroes-admin-development
+    - name: api-dev-dotnet-template-https
+      hostname: dev.api.dotnet-template.panixida.ru
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: dotnet-template-development-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: dotnet-template-development
