@@ -240,6 +240,8 @@ class ContaboApps(unittest.TestCase):
         self.verify_application_routes_and_releases("production", "main")
 
     def verify_application_routes_and_releases(self, environment, branch):
+        namespace = self.resource(f"{environment}-secrets", "Namespace", f"{environment}-applications")
+        self.assertEqual(namespace["metadata"]["labels"].get("kargo.akuity.io/project"), "true")
         public = self.resource("envoy-gateway", "Gateway", "core-platform-public")["spec"]
         releases = {
             "tactical-heroes": "tactical-heroes-api",
