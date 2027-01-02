@@ -32,6 +32,23 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+inventory_file=inventory/sonarqube/repositories.json
+bash scripts/sonarqube/validate-repositories.sh "$inventory_file"
+if [[ -n "${PREVIOUS_REVISION:-}" && ! "$PREVIOUS_REVISION" =~ ^0+$ ]]; then
+  selected_inventory="$NODE_SSH_DIR/repositories.json"
+  git show "${PREVIOUS_REVISION}:${inventory_file}" |
+    jq --slurpfile current "$inventory_file" '
+      (.repositories | INDEX(.repository | ascii_downcase)) as $previous
+      | $current[0]
+      | .repositories |= map(select(. != $previous[(.repository | ascii_downcase)]))
+    ' > "$selected_inventory"
+  if jq -e '.repositories | length == 0' "$selected_inventory" >/dev/null; then
+    echo "No added or updated SonarQube repositories"
+    exit 0
+  fi
+  inventory_file="$selected_inventory"
+fi
+
 python3 -B scripts/kubernetes/inventory.py bootstrap
 mapfile -t addresses < "$NODE_SSH_DIR/addresses"
 printf '%s\n' "$SERVER_SSH_PRIVATE_KEY" > "$NODE_SSH_DIR/identity"
@@ -54,7 +71,6 @@ if [[ -z "$controller" ]]; then
   exit 1
 fi
 
-bash scripts/sonarqube/validate-repositories.sh
 if ! node_kubectl get configmap openbao-trust -o name >/dev/null; then
   echo "::error::Configure the Contabo OpenBao role for repository sync before starting the Job"
   exit 1
@@ -70,7 +86,7 @@ kubectl -n "$namespace" create configmap "$job" --dry-run=client -o json \
   --from-file=reconcile-repositories.sh=scripts/sonarqube/reconcile-repositories.sh \
   --from-file=reconcile-wireguard.py=scripts/sonarqube/reconcile-wireguard.py \
   --from-file=validate-repositories.sh=scripts/sonarqube/validate-repositories.sh \
-  --from-file=repositories.json=inventory/sonarqube/repositories.json \
+  --from-file="repositories.json=$inventory_file" \
   --from-file=reconcile.py=kubernetes/apps-contabo/wireguard-portal/reconcile.py \
   --from-literal=REPOSITORY_FILTER="${REPOSITORY_FILTER:-}" \
   --from-literal=ROTATE_SONAR_TOKENS="${ROTATE_SONAR_TOKENS:-false}" |

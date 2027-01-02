@@ -222,7 +222,7 @@ for entry in "${repository_entries[@]}"; do
     exit 1
   fi
 
-  use_wireguard="$(jq -r '.useWireGuard != false' <<<"$entry")"
+  use_wireguard="$(jq -r '.useWireGuard == true' <<<"$entry")"
   if [[ "$use_wireguard" == true ]]; then
     : "${PORTAL_TOKEN:?WireGuard Portal API token is required}"
     : "${READER_SECRET:?WireGuard Keycloak reader secret is required}"

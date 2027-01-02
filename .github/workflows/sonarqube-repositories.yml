@@ -28,6 +28,7 @@ permissions:
 concurrency:
   group: sonarqube-repositories-production
   cancel-in-progress: false
+  queue: max
 
 jobs:
   sync:
@@ -38,6 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Check confirmation
@@ -52,6 +54,7 @@ jobs:
 
       - name: Run repository sync in Contabo
         env:
+          PREVIOUS_REVISION: ${{ github.event.before }}
           REPOSITORY_FILTER: ${{ inputs.repository }}
           ROTATE_SONAR_TOKENS: ${{ inputs.rotate_tokens || false }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
