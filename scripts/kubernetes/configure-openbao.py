@@ -192,10 +192,18 @@ def verify_development_timeweb(context):
         app = get("argocd", "applications.argoproj.io", namespace)
         if app["spec"]["syncPolicy"].get("automated", {}).get("enabled") is not False:
             raise SystemExit(f"Disable Timeweb auto-sync for {namespace}.")
+        phase = app.get("status", {}).get("operationState", {}).get("phase")
+        if app.get("operation") or phase in {"Running", "Terminating"}:
+            raise SystemExit(f"Wait for the Timeweb sync in {namespace} to finish.")
         deployment = get(namespace, "deployment", release + "-development-application")
         status = deployment.get("status", {})
-        if deployment["spec"]["replicas"] or status.get("replicas", 0):
+        if (deployment["spec"]["replicas"] or status.get("replicas", 0)
+                or status.get("observedGeneration") != deployment["metadata"]["generation"]):
             raise SystemExit(f"Wait for the Timeweb pods in {namespace} to terminate.")
+        selector = f"app.kubernetes.io/instance={release}-development"
+        pods = get(namespace, "pods", "-l", selector)["items"]
+        if any(pod.get("status", {}).get("phase") not in {"Succeeded", "Failed"} for pod in pods):
+            raise SystemExit(f"Wait for Timeweb application and migration pods in {namespace} to terminate.")
         config = get(project, "projectconfig.kargo.akuity.io", project)
         policies = config["spec"]["promotionPolicies"]
         if not any(p["stageSelector"].get("name") == "development" and not p.get("autoPromotionEnabled")
