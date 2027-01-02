@@ -13,9 +13,14 @@ on:
         required: true
         type: string
       repository:
-        description: Optional owner/name filter; empty reconciles the complete inventory
+        description: Optional owner/name filter
         required: false
         type: string
+      wireguard_only:
+        description: Reconcile only repositories that opt in to WireGuard
+        required: false
+        type: boolean
+        default: false
       rotate_tokens:
         description: Rotate SonarQube project analysis tokens
         required: true
@@ -56,6 +61,7 @@ jobs:
         env:
           PREVIOUS_REVISION: ${{ github.event.before }}
           REPOSITORY_FILTER: ${{ inputs.repository }}
+          WIREGUARD_ONLY: ${{ inputs.wireguard_only || false }}
           ROTATE_SONAR_TOKENS: ${{ inputs.rotate_tokens || false }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}

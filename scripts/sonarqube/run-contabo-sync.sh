@@ -34,7 +34,15 @@ trap 'exit 143' TERM
 
 inventory_file=inventory/sonarqube/repositories.json
 bash scripts/sonarqube/validate-repositories.sh "$inventory_file"
-if [[ -n "${PREVIOUS_REVISION:-}" && ! "$PREVIOUS_REVISION" =~ ^0+$ ]]; then
+if [[ "${WIREGUARD_ONLY:-false}" == true ]]; then
+  selected_inventory="$NODE_SSH_DIR/repositories.json"
+  jq '.repositories |= map(select(.useWireGuard == true))' "$inventory_file" > "$selected_inventory"
+  if jq -e '.repositories | length == 0' "$selected_inventory" >/dev/null; then
+    echo "No SonarQube repositories opt in to WireGuard"
+    exit 0
+  fi
+  inventory_file="$selected_inventory"
+elif [[ -n "${PREVIOUS_REVISION:-}" && ! "$PREVIOUS_REVISION" =~ ^0+$ ]]; then
   selected_inventory="$NODE_SSH_DIR/repositories.json"
   git show "${PREVIOUS_REVISION}:${inventory_file}" |
     jq --slurpfile current "$inventory_file" '
