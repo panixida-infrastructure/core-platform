@@ -1,0 +1,72 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tactical-heroes-production
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "4"
+    kargo.akuity.io/authorized-stage: production-applications:tactical-heroes-api
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/charts/contabo-applications
+      helm:
+        releaseName: tactical-heroes-production
+        valuesObject:
+          environment: production
+          app:
+            configuration: applications/tactical-heroes-api/contabo-production
+            registry: applications/tactical-heroes-api/registry
+            secretName: tactical-heroes-api-env
+            registryName: tactical-heroes-api-registry
+            valkey: true
+    - repoURL: https://github.com/panixida-infrastructure/ci-cd.git
+      targetRevision: c9a3c7eddea0416b14dbf8e0c18a69f02b1a5fbd
+      path: charts/application
+      helm:
+        releaseName: tactical-heroes-api-production
+        valueFiles:
+          - $values/deploy/helm/tactical-heroes-api/values.yaml
+          - $values/deploy/helm/tactical-heroes-api/values-production.yaml
+          - $values/deploy/helm/tactical-heroes-api/images-production.yaml
+        valuesObject:
+          externalSecrets:
+            enabled: false
+          gateway:
+            name: core-platform-public
+          volumes:
+            - name: valkey-ca
+              configMap:
+                name: valkey-trust
+          volumeMounts:
+            - name: valkey-ca
+              mountPath: /etc/valkey-ca
+              readOnly: true
+          env:
+            values:
+              SSL_CERT_DIR: /etc/ssl/certs:/etc/valkey-ca
+              OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability.svc.cluster.local:4317
+              OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+              OTEL_LOGS_EXPORTER: none
+    - repoURL: https://github.com/tactical-heroes/api.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: tactical-heroes-production
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+      - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m

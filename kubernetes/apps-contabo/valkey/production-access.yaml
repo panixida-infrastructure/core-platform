@@ -1,0 +1,21 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: valkey-production-primary
+  namespace: valkey
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: valkey-haproxy
+      app.kubernetes.io/instance: valkey
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tactical-heroes-production
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: tactical-heroes-api-production
+      ports:
+        - port: 6379

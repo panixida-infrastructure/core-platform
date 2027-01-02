@@ -74,8 +74,12 @@ spec:
                               - telegram-kargo
                               - development-applications
                               - dotnet-template-development
+                              - dotnet-template-production
+                              - production-applications
                               - tactical-heroes-admin-development
+                              - tactical-heroes-admin-production
                               - tactical-heroes-development
+                              - tactical-heroes-production
                   ports:
                     - port: 8200
                       protocol: TCP

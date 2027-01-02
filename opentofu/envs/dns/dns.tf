@@ -10,9 +10,6 @@ locals {
     argocd                = "argocd"
     k8s                   = "k8s"
     kargo                 = "kargo"
-    dotnet_template_api   = "api.dotnet-template"
-    tactical_heroes_api   = "api.tactical-heroes"
-    tactical_heroes_admin = "tactical-heroes"
     universal_parser_demo = "universal-parser"
   }
 }
@@ -172,6 +169,7 @@ output "timeweb_gateway_ipv4" {
 
 output "dns_records" {
   value = merge(
+    { for key, name in local.contabo_production_records : key => "${name}.panixida.ru" },
     { for key, name in local.contabo_development_records : key => "${name}.panixida.ru" },
     { for key, name in local.timeweb_records : key => "${name}.panixida.ru" },
     {

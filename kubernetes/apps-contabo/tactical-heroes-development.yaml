@@ -12,7 +12,7 @@ spec:
   sources:
     - repoURL: https://github.com/panixida-infrastructure/core-platform.git
       targetRevision: main
-      path: kubernetes/charts/contabo-development
+      path: kubernetes/charts/contabo-applications
       helm:
         releaseName: tactical-heroes-development
         valuesObject:

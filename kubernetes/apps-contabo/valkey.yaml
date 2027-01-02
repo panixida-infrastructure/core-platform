@@ -49,6 +49,8 @@ spec:
                   +replicaof +config|rewrite +client +failover +script|kill +psync +replconf
               tactical-heroes-development:
                 permissions: "&tactical-heroes:development* +@connection +@pubsub +info +role"
+              tactical-heroes-production:
+                permissions: "&tactical-heroes:production* +@connection +@pubsub +info +role"
           affinity:
             podAntiAffinity:
               requiredDuringSchedulingIgnoredDuringExecution:

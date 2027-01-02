@@ -1,0 +1,62 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tactical-heroes-admin-production
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "4"
+    kargo.akuity.io/authorized-stage: production-applications:tactical-heroes-admin
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
+      targetRevision: main
+      path: kubernetes/charts/contabo-applications
+      helm:
+        releaseName: tactical-heroes-admin-production
+        valuesObject:
+          environment: production
+          app:
+            configuration: applications/tactical-heroes-admin/contabo-production
+            registry: applications/tactical-heroes-admin/registry
+            secretName: tactical-heroes-admin-app
+            registryName: tactical-heroes-admin-registry
+    - repoURL: https://github.com/panixida-infrastructure/ci-cd.git
+      targetRevision: main
+      path: charts/application
+      helm:
+        releaseName: tactical-heroes-admin-production
+        valueFiles:
+          - $values/deploy/helm/tactical-heroes-admin/values.yaml
+          - $values/deploy/helm/tactical-heroes-admin/values-production.yaml
+          - $values/deploy/helm/tactical-heroes-admin/images-production.yaml
+        valuesObject:
+          externalSecrets:
+            enabled: false
+          gateway:
+            name: core-platform-public
+          env:
+            values:
+              OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability.svc.cluster.local:4317
+              OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+              OTEL_LOGS_EXPORTER: none
+    - repoURL: https://github.com/tactical-heroes/admin.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: tactical-heroes-admin-production
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+      - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m

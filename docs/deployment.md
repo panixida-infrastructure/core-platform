@@ -417,6 +417,31 @@ For rollback, stop the Contabo development workloads and promotions, reconcile
 any writes before resuming Timeweb and re-point both sets of A records. Keep the
 original Timeweb databases available until validation finishes.
 
+### Contabo production cutover
+
+Complete the development DNS apply before merging the production cutover. Finish
+the Tactical Heroes `development` to `main` release reviews and verify that CI
+published matching production app and migrator images for the selected release.
+The production workloads track `main`. Kargo in `production-applications`
+selects only `production-*` images.
+
+Follow the same handoff as development. Stop the three Timeweb production
+deployments and promotions, reconcile final writes and verify recovery before
+starting Contabo. Use `tactical_heroes_prod` and `dotnet_template_prod`. Stage the
+environment values under
+`applications/{tactical-heroes-api,tactical-heroes-admin,dotnet-template}/contabo-production`.
+Keep production OAuth certificates and client credentials. Reconcile the
+production objects and their stored version IDs and use a production-scoped RustFS
+credential. The existing Valkey has a separate production ACL and SignalR
+channel prefix.
+
+With the private Contabo admin context active, run
+`python scripts/kubernetes/configure-openbao.py --production-from-timeweb <timeweb-context>`.
+Check that the selected production images are ready in Contabo, then run the
+OpenTofu `dns` plan. Confirm that its changes are limited to the three production
+hostnames on the two Contabo ingress nodes. Apply after validation. Check the API, Admin sign-in, SignalR, the
+.NET Template, file uploads and downloads, and a production Kargo promotion.
+
 ### Contabo metrics
 
 The [metrics application](../kubernetes/apps-contabo/metrics.yaml) collects kubelet,
