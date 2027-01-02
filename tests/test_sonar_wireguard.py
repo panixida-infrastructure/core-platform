@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import URLError
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,30 +71,44 @@ fi
                 args = ["-Bu", "/work/reconcile-wireguard.py", self.repository, "12345"]
                 self.assertEqual(result.stdout.splitlines(), args if enabled else [])
 
-    def test_push_sync_includes_only_added_or_changed_repositories(self):
+    def select_inventory(self, current, previous=None, wireguard_only=False):
         runner = (ROOT / "scripts/sonarqube/run-contabo-sync.sh").read_text()
-        start = runner.index('if [[ -n "${PREVIOUS_REVISION:-}"')
+        start = runner.index('if [[ "${WIREGUARD_ONLY:-false}"')
         end = runner.index('\npython3 -B scripts/kubernetes/inventory.py', start)
         program = """set -euo pipefail
 inventory_file="$1"
 NODE_SSH_DIR="$2"
 previous_file="$3"
-PREVIOUS_REVISION=previous
+PREVIOUS_REVISION="$4"
+WIREGUARD_ONLY="$5"
 git() { cat "$previous_file"; }
 """ + runner[start:end] + '\ncat "$inventory_file"\n'
-        direct = {"repository": "example/direct"}
-        updated = {"repository": self.repository, "useWireGuard": True}
-        added = {"repository": "example/new", "useWireGuard": True}
-        previous = {"repositories": [direct, {"repository": self.repository}, {"repository": "example/old"}]}
-        current = {"repositories": [direct, updated, added]}
         with tempfile.TemporaryDirectory() as directory:
             old_file = Path(directory) / "previous.json"
             inventory = Path(directory) / "inventory.json"
             old_file.write_text(json.dumps(previous))
             inventory.write_text(json.dumps(current))
-            result = subprocess.run(["bash", "-c", program, "test", str(inventory), directory, str(old_file)],
-                                    capture_output=True, text=True, timeout=10, check=True)
-        self.assertEqual(json.loads(result.stdout), {"repositories": [updated, added]})
+            result = subprocess.run(
+                ["bash", "-c", program, "test", str(inventory), directory, str(old_file),
+                 "previous" if previous is not None else "", str(wireguard_only).lower()],
+                capture_output=True, text=True, timeout=10, check=True,
+            )
+        return json.loads(result.stdout)
+
+    def test_push_sync_includes_only_added_or_changed_repositories(self):
+        direct = {"repository": "example/direct"}
+        updated = {"repository": self.repository, "useWireGuard": True}
+        added = {"repository": "example/new", "useWireGuard": True}
+        previous = {"repositories": [direct, {"repository": self.repository}, {"repository": "example/old"}]}
+        current = {"repositories": [direct, updated, added]}
+        self.assertEqual(self.select_inventory(current, previous), {"repositories": [updated, added]})
+
+    def test_wireguard_only_sync_excludes_direct_repositories(self):
+        direct = {"repository": "example/direct"}
+        disabled = {"repository": "example/disabled", "useWireGuard": False}
+        enabled = {"repository": self.repository, "useWireGuard": True}
+        current = {"repositories": [direct, disabled, enabled]}
+        self.assertEqual(self.select_inventory(current, wireguard_only=True), {"repositories": [enabled]})
 
     def peer(self, **changes):
         return {
@@ -122,6 +137,17 @@ git() { cat "$previous_file"; }
         peer = self.peer(Notes=f"{self.marker} {self.timestamp}")
         portal, publish = self.reconcile([[peer], {"PublicKey": self.server_key}], [self.timestamp], [])
         self.assertEqual(portal.call_count, 2)
+        publish.assert_not_called()
+
+    def test_lookup_timeouts_reuse_existing_peer(self):
+        peer = self.peer(Notes=f"{self.marker} {self.timestamp}")
+        with patch.object(sync.time, "sleep") as wait, contextlib.redirect_stderr(io.StringIO()):
+            portal, publish = self.reconcile(
+                [TimeoutError(), [peer], {"PublicKey": self.server_key}],
+                [URLError(TimeoutError()), self.timestamp], [],
+            )
+        self.assertEqual(portal.call_count, 3)
+        self.assertEqual(wait.call_count, 2)
         publish.assert_not_called()
 
     def test_unmanaged_repository_secret_is_preserved(self):

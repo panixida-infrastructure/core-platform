@@ -45,8 +45,9 @@ Accepted issues stay in the overall backlog when they age out of the new-code
 period. The policy changes which code contributes to the new-code Quality Gate.
 
 Pushes to `main` reconcile added or updated entries in `repositories.json`.
-Manual dispatch can reconcile a single repository or the full inventory and
-can rotate analysis tokens.
+Manual dispatch can reconcile a single repository or the full inventory.
+Set `wireguard_only` to reconcile only repositories with `useWireGuard: true`.
+Manual dispatch can also rotate analysis tokens.
 
 The workflow starts a short-lived Job in Contabo through the existing SSH
 access. With the Contabo Kubernetes context, run

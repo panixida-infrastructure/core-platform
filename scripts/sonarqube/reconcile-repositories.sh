@@ -303,7 +303,8 @@ for entry in "${repository_entries[@]}"; do
     --data-urlencode "summaryCommentEnabled=true" \
     --data-urlencode "monorepo=false" >/dev/null
 
-  curl -fsS -u "admin:${sonar_admin_password}" -X POST \
+  curl -fsS --retry 3 --retry-delay 2 --retry-max-time 45 --max-time 15 \
+    -u "admin:${sonar_admin_password}" -X POST \
     "${sonar_api}/api/projects/update_visibility" \
     --data-urlencode "project=${project_key}" \
     --data-urlencode "visibility=private" >/dev/null
