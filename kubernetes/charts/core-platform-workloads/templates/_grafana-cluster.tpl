@@ -69,7 +69,7 @@
         {{- $panels = append $panels $panel -}}
         {{- continue -}}
       {{- else if eq $id 29 -}}
-        {{- $_ := set $panel.options "content" "Both Valkey instances report INFO over TLS. Host panels cover all Kubernetes nodes. Sentinel manages failover." -}}
+        {{- $_ := set $panel.options "content" "Valkey Cluster metrics cover all shard members. Host panels cover all Kubernetes nodes." -}}
       {{- end -}}
       {{- range $q := $panel.targets -}}
         {{- if contains "linux-node-exporter" $q.expr -}}

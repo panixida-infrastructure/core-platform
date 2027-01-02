@@ -286,22 +286,52 @@ class ContaboApps(unittest.TestCase):
 
     def verify_shared_valkey(self, environment):
         app = f"tactical-heroes-{environment}"
-        secret = self.resource(app, "ExternalSecret", "tactical-heroes-api-env")["spec"]
+        secret = self.resource(app, "ExternalSecret", "tactical-heroes-api-config")["spec"]
         template = secret["target"]["template"]["data"]
-        database = "valkey-haproxy.valkey.svc.cluster.local"
-        self.assertIn(database + ":6379,ssl=true", template["ConnectionStrings__Redis"])
+        database = "valkey-cluster.valkey.svc.cluster.local"
+        self.assertIn(database + ":6379,ssl=true,sslHost=" + database, template["ConnectionStrings__Redis"])
         self.assertIn(f"user=tactical-heroes-{environment}", template["ConnectionStrings__Redis"])
         self.assertEqual(template["SignalR__Redis__ChannelPrefix"], f"tactical-heroes:{environment}")
         workload = self.resource(app, "Deployment", f"tactical-heroes-api-{environment}-application")
         pod = workload["spec"]["template"]["spec"]
         self.assertIn({"name": "valkey-ca", "configMap": {"name": "valkey-trust"}}, pod["volumes"])
+        secret_ref = {"secretRef": {"name": secret["target"]["name"]}}
+        self.assertTrue(any(secret_ref in container.get("envFrom", []) for container in pod["containers"]))
         self.assertFalse(any(r["kind"] == "StatefulSet" for r in self.resources[app]))
-        service = self.resource("valkey", "Service", "valkey-haproxy")["spec"]
-        self.assertEqual(service["type"], "ClusterIP")
-        policy = self.resource("valkey", "NetworkPolicy", f"valkey-{environment}-primary")["spec"]
-        proxy = self.resource("valkey", "Deployment", "valkey-haproxy")["spec"]["template"]
-        self.assertTrue(policy["podSelector"]["matchLabels"].items() <= proxy["metadata"]["labels"].items())
-        self.assertIn(database, self.resource("valkey", "Certificate", "valkey-tls")["spec"]["dnsNames"])
+        cluster = self.resource("valkey", "ValkeyCluster", "cluster")["spec"]
+        acl = next(user for user in cluster["acl"]["users"] if user["name"] == app)
+        self.assertEqual(acl["password"]["secret"]["name"], "valkey-credentials")
+        self.assertIn("cluster|nodes", acl["commands"]["allow"])
+        self.assertEqual(acl["channels"]["patterns"], [f"tactical-heroes:{environment}*"])
+        cert = self.resource("valkey", "Certificate", "valkey-cluster-tls")["spec"]
+        self.assertEqual(cluster["networking"]["tls"]["certificates"]["server"]["secretName"], cert["secretName"])
+        self.assertEqual(cert["dnsNames"], [database, "*." + database])
+        policy = self.resource("valkey", "NetworkPolicy", "valkey-cluster")["spec"]
+        self.assertEqual(policy["podSelector"]["matchLabels"]["valkey.io/cluster"], "cluster")
+        peer = {
+            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": app}},
+            "podSelector": {"matchLabels": {"app.kubernetes.io/instance": f"tactical-heroes-api-{environment}"}},
+        }
+        self.assertTrue(any(peer in rule["from"] and rule["ports"] == [{"port": 6379}]
+                            for rule in policy["ingress"]))
+
+    def test_valkey_cluster_topology(self):
+        cluster = self.resource("valkey", "ValkeyCluster", "cluster")
+        spec = cluster["spec"]
+        self.assertEqual((spec["shards"], spec["replicasPerShard"]), (3, 1))
+        self.assertEqual(spec["scheduling"]["node"]["spread"]["shard"]["mode"], "Required")
+        self.assertEqual(spec["persistence"]["reclaimPolicy"], "Retain")
+        self.assertEqual(spec["config"]["appendonly"], "yes")
+        self.assertEqual(spec["networking"]["discovery"]["preferredEndpointType"], "Hostname")
+        self.assertIn("Prune=false", cluster["metadata"]["annotations"]["argocd.argoproj.io/sync-options"])
+        self.assertFalse(any(resource["kind"] in ("StatefulSet", "Deployment", "Service")
+                             for resource in self.resources["valkey"]))
+        operator = self.resource("valkey-operator", "Deployment", "valkey-operator")
+        containers = operator["spec"]["template"]["spec"]["containers"]
+        self.assertTrue(any(c["image"].endswith(":v1.0.0-rc1") for c in containers))
+        crd = self.resource("valkey-operator", "CustomResourceDefinition", "valkeyclusters.valkey.io")
+        self.assertIn({"name": "v1beta1", "storage": True},
+                      [{"name": version["name"], "storage": version["storage"]} for version in crd["spec"]["versions"]])
 
     def test_prune_protection(self):
         policy, = [r for r in self.entries if r["kind"] == "ValidatingAdmissionPolicy"]
@@ -335,6 +365,7 @@ class ContaboApps(unittest.TestCase):
             ("apiextensions.k8s.io", "customresourcedefinitions"), ("external-secrets.io", "externalsecrets"),
             ("postgresql.cnpg.io", "clusters"), ("postgresql.cnpg.io", "databases"),
             ("postgresql.cnpg.io", "databaseroles"), ("postgresql.cnpg.io", "backups"),
+            ("valkey.io", "valkeyclusters"), ("valkey.io", "valkeynodes"),
             ("storage.k8s.io", "storageclasses"), ("longhorn.io", "volumes"), ("longhorn.io", "backups"),
             ("argoproj.io", "applications"), ("argoproj.io", "applicationsets"), ("helm.k0sproject.io", "charts"),
         })

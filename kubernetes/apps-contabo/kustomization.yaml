@@ -34,5 +34,6 @@ resources:
   - telegram-alert-gateway.yaml
   - telegram-alert-gateway-kargo.yaml
   - traces.yaml
+  - valkey-operator.yaml
   - valkey.yaml
   - wireguard-portal.yaml

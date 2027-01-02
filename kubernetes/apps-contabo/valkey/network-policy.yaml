@@ -1,25 +1,55 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: valkey
+  name: valkey-cluster
   namespace: valkey
 spec:
   podSelector:
-    matchLabels:
-      app.kubernetes.io/instance: valkey
-  policyTypes:
-    - Ingress
+    matchLabels: &clusterNodes
+      valkey.io/cluster: cluster
+      app.kubernetes.io/component: valkey-node
+  policyTypes: [Ingress, Egress]
   ingress:
     - from:
         - podSelector:
-            matchLabels:
-              app.kubernetes.io/instance: valkey
-      ports:
+            matchLabels: *clusterNodes
+      ports: &clusterPorts
         - port: 6379
-        - port: 26379
+        - port: 16379
     - from:
-        - podSelector:
+        - namespaceSelector:
             matchLabels:
-              app.kubernetes.io/name: valkey-exporter
+              kubernetes.io/metadata.name: valkey-operator-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: valkey-operator
+              control-plane: controller-manager
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tactical-heroes-development
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: tactical-heroes-api-development
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tactical-heroes-production
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: tactical-heroes-api-production
       ports:
         - port: 6379
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: metrics
+              app.kubernetes.io/name: otel-collector
+      ports:
+        - port: 9121
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: *clusterNodes
+      ports: *clusterPorts

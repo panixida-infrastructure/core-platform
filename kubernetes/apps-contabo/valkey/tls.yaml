@@ -33,10 +33,10 @@ spec:
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: valkey-tls
+  name: valkey-cluster-tls
   namespace: valkey
 spec:
-  secretName: valkey-tls
+  secretName: valkey-cluster-tls
   issuerRef:
     name: valkey-ca
   usages:
@@ -45,13 +45,5 @@ spec:
     - server auth
     - client auth
   dnsNames:
-    - valkey.valkey.svc
-    - valkey.valkey.svc.cluster.local
-    - valkey-read.valkey.svc
-    - valkey-read.valkey.svc.cluster.local
-    - valkey-sentinel.valkey.svc
-    - valkey-sentinel.valkey.svc.cluster.local
-    - valkey-haproxy.valkey.svc
-    - valkey-haproxy.valkey.svc.cluster.local
-    - "*.valkey-headless.valkey.svc.cluster.local"
-    - "*.valkey-sentinel-hl.valkey.svc.cluster.local"
+    - valkey-cluster.valkey.svc.cluster.local
+    - "*.valkey-cluster.valkey.svc.cluster.local"
