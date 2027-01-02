@@ -47,6 +47,8 @@ spec:
                 permissions: >-
                   ~* &* +multi +exec +ping +info +role +subscribe +publish +slaveof
                   +replicaof +config|rewrite +client +failover +script|kill +psync +replconf
+              tactical-heroes-development:
+                permissions: "&tactical-heroes:development* +@connection +@pubsub +info +role"
           affinity:
             podAntiAffinity:
               requiredDuringSchedulingIgnoredDuringExecution:
@@ -58,6 +60,24 @@ spec:
           podDisruptionBudget: &budget
             enabled: true
             maxUnavailable: 1
+          haproxy:
+            enabled: true
+            replicas: 2
+            podDisruptionBudget: *budget
+            resources:
+              requests:
+                cpu: 10m
+                memory: 32Mi
+              limits:
+                memory: 128Mi
+            affinity:
+              podAntiAffinity:
+                requiredDuringSchedulingIgnoredDuringExecution:
+                  - topologyKey: kubernetes.io/hostname
+                    labelSelector:
+                      matchLabels:
+                        app.kubernetes.io/name: valkey-haproxy
+                        app.kubernetes.io/instance: valkey
           sentinel:
             enabled: true
             replicas: 3

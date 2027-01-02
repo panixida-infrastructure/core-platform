@@ -395,15 +395,16 @@ promotion when the cutover configuration merges.
    Set all three PostgreSQL connection strings to
    `postgres-rw.postgresql.svc.cluster.local` with TLS and credentials for the
    restored databases. Point the API's File Manager to `https://s3.panixida.ru`
-   with credentials scoped to its development objects. Set `BACKPLANE_PASSWORD`
-   to 32 random bytes encoded as lowercase hex. External Secrets generates the
-   API connection string for the private development SignalR backplane. Keep
-   environment values and credentials in OpenBao.
+   with credentials scoped to its development objects. Keep environment values
+   and credentials in OpenBao.
 4. With the Contabo admin context active, run
    `python scripts/kubernetes/configure-openbao.py --development-from-timeweb <timeweb-context>`.
    The script checks the stopped development deployments and promotions, the
    staged database destinations and the RustFS configuration before granting
-   access. Check the SecretStores, the migration jobs and the deployments.
+   access. It publishes the existing Valkey CA and the dedicated development ACL
+   credential. The API uses the existing Valkey chart's TLS primary endpoint
+   and a dedicated SignalR channel prefix. Check the Valkey rollout, the
+   SecretStores, the migration jobs and the deployments.
 5. Run the OpenTofu Plan workflow for `dns`. Expect three existing A records
    to move to Contabo node A and three new records for node B. Apply `dns`
    after the applications are ready. The public listener serves HTTP-01

@@ -51,5 +51,7 @@ spec:
     - valkey-read.valkey.svc.cluster.local
     - valkey-sentinel.valkey.svc
     - valkey-sentinel.valkey.svc.cluster.local
+    - valkey-haproxy.valkey.svc
+    - valkey-haproxy.valkey.svc.cluster.local
     - "*.valkey-headless.valkey.svc.cluster.local"
     - "*.valkey-sentinel-hl.valkey.svc.cluster.local"

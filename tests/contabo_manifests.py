@@ -90,9 +90,16 @@ def render_application(app, root, version):
 
 def checkout_source(repo, branch, path, stack):
     directory = Path(stack.enter_context(TemporaryDirectory(dir=Path.cwd())))
-    subprocess.run(["git", "clone", "--quiet", "--depth=1", "--branch", branch, "--sparse", repo, directory],
-                   check=True, timeout=90)
-    subprocess.run(["git", "-C", directory, "sparse-checkout", "set", path], check=True, timeout=90)
+    git = ["git", "-C", directory]
+    if re.fullmatch(r"[a-f0-9]{40}", branch):
+        subprocess.run(git + ["init", "--quiet"], check=True, timeout=90)
+        subprocess.run(git + ["sparse-checkout", "set", path], check=True, timeout=90)
+        subprocess.run(git + ["fetch", "--quiet", "--depth=1", repo, branch], check=True, timeout=90)
+        subprocess.run(git + ["checkout", "--quiet", "FETCH_HEAD"], check=True, timeout=90)
+    else:
+        subprocess.run(["git", "clone", "--quiet", "--depth=1", "--branch", branch, "--sparse", repo, directory],
+                       check=True, timeout=90)
+        subprocess.run(git + ["sparse-checkout", "set", path], check=True, timeout=90)
     return directory
 
 
@@ -128,7 +135,8 @@ def render_sources(app, root, version, stack):
                 if "ref" in source:
                     refs[source["ref"]] = values_checkout(source, stack)
                 elif (source["repoURL"] == "https://github.com/panixida-infrastructure/ci-cd.git"
-                      and source["targetRevision"] == "main" and source.get("path") == "charts/application"
+                      and re.fullmatch(r"main|[a-f0-9]{40}", source["targetRevision"])
+                      and source.get("path") == "charts/application"
                       and source.keys() == {"repoURL", "targetRevision", "path", "helm"}):
                     charts[source["repoURL"]] = checkout_source(
                         source["repoURL"], source["targetRevision"], source["path"], stack

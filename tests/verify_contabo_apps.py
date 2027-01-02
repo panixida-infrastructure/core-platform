@@ -266,6 +266,25 @@ class ContaboApps(unittest.TestCase):
                 self.assertEqual(steps[0]["config"]["checkout"][0]["branch"], "development")
                 self.assertEqual(steps[-1]["config"]["apps"], [{"name": namespace, "namespace": "argocd"}])
 
+    def test_development_uses_shared_valkey(self):
+        app = "tactical-heroes-development"
+        secret = self.resource(app, "ExternalSecret", "tactical-heroes-api-env")["spec"]
+        template = secret["target"]["template"]["data"]
+        database = "valkey-haproxy.valkey.svc.cluster.local"
+        self.assertIn(database + ":6379,ssl=true", template["ConnectionStrings__Redis"])
+        self.assertIn("user=tactical-heroes-development", template["ConnectionStrings__Redis"])
+        self.assertEqual(template["SignalR__Redis__ChannelPrefix"], "tactical-heroes:development")
+        workload = self.resource(app, "Deployment", "tactical-heroes-api-development-application")
+        pod = workload["spec"]["template"]["spec"]
+        self.assertIn({"name": "valkey-ca", "configMap": {"name": "valkey-trust"}}, pod["volumes"])
+        self.assertFalse(any(r["kind"] == "StatefulSet" for r in self.resources[app]))
+        service = self.resource("valkey", "Service", "valkey-haproxy")["spec"]
+        self.assertEqual(service["type"], "ClusterIP")
+        policy = self.resource("valkey", "NetworkPolicy", "valkey-development-primary")["spec"]
+        proxy = self.resource("valkey", "Deployment", "valkey-haproxy")["spec"]["template"]
+        self.assertTrue(policy["podSelector"]["matchLabels"].items() <= proxy["metadata"]["labels"].items())
+        self.assertIn(database, self.resource("valkey", "Certificate", "valkey-tls")["spec"]["dnsNames"])
+
     def test_prune_protection(self):
         policy, = [r for r in self.entries if r["kind"] == "ValidatingAdmissionPolicy"]
         binding, = [r for r in self.entries if r["kind"] == "ValidatingAdmissionPolicyBinding"]

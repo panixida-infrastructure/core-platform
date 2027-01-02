@@ -81,18 +81,20 @@ DEVELOPMENT = {
 }
 DEVELOPMENT_KARGO = "development-applications"
 DEVELOPMENT_ROLES = {"contabo-" + namespace for namespace in (*DEVELOPMENT, DEVELOPMENT_KARGO)}
+DEVELOPMENT_VALKEY = "applications/tactical-heroes-api/contabo-development-valkey"
 
 
-def publish_ca(namespaces=("secrets", "observability")):
+def publish_ca(namespaces=("secrets", "observability"), *, source="secrets", secret="openbao-tls",
+               name="openbao-trust"):
     kubectl("get", "node", "panixida-k0s-a")
-    encoded = kubectl("-n", "secrets", "get", "secret", "openbao-tls", "-o", "jsonpath={.data.ca\\.crt}")
+    encoded = kubectl("-n", source, "get", "secret", secret, "-o", "jsonpath={.data.ca\\.crt}")
     ca = base64.b64decode(encoded, validate=True).decode()
     if not ca.startswith("-----BEGIN CERTIFICATE-----") or "PRIVATE KEY" in ca:
-        raise SystemExit("Expected the OpenBao CA certificate.")
+        raise SystemExit("Expected a CA certificate.")
     for namespace in namespaces:
         kubectl("apply", "--server-side", "--field-manager=openbao-setup", "-f", "-", data=json.dumps({
             "apiVersion": "v1", "kind": "ConfigMap",
-            "metadata": {"name": "openbao-trust", "namespace": namespace},
+            "metadata": {"name": name, "namespace": namespace},
             "data": {"ca.crt": ca},
         }))
 
@@ -235,8 +237,17 @@ def verify_development_configuration(operator):
             )
             if any(not settings.get(key) for key in required):
                 raise SystemExit("Check the Tactical Heroes RustFS and OAuth settings.")
-            if not re.fullmatch(r"[a-f0-9]{64}", settings.get("BACKPLANE_PASSWORD", "")):
-                raise SystemExit("Set a 32-byte random hexadecimal Tactical Heroes backplane password.")
+
+
+def configure_development_valkey(operator):
+    namespace = "tactical-heroes-development"
+    encoded = kubectl("-n", "valkey", "get", "secret", "valkey-credentials", "-o",
+                      f"jsonpath={{.data.{namespace}}}")
+    password = base64.b64decode(encoded, validate=True).decode()
+    if not re.fullmatch(r"[a-f0-9]{64}", password):
+        raise SystemExit("Wait for the development Valkey ACL credentials.")
+    publish_ca((namespace,), source="valkey", secret="valkey-tls", name="valkey-trust")
+    operator("kv", "put", f"secret/{DEVELOPMENT_VALKEY}", "-", body={"password": password})
 
 
 def configure_development(write):
@@ -245,6 +256,7 @@ def configure_development(write):
         for namespace, (app, _, _, _) in DEVELOPMENT.items()
     }
     paths[DEVELOPMENT_KARGO] = ("core-platform/github", *(keys[1] for keys in paths.values()))
+    paths["tactical-heroes-development"] += (DEVELOPMENT_VALKEY,)
     for namespace, keys in paths.items():
         role = "contabo-" + namespace
         write(f"sys/policies/acl/{role}", {
@@ -319,6 +331,7 @@ if __name__ == "__main__":
         verify_development_configuration(operator)
         verify_development_timeweb(args.development_from_timeweb)
         publish_ca((*DEVELOPMENT, DEVELOPMENT_KARGO))
+        configure_development_valkey(operator)
         configure_development(write)
         print("Development application and Kargo access configured.")
     else:

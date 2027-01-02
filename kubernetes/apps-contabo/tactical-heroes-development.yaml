@@ -21,9 +21,9 @@ spec:
             registry: applications/tactical-heroes-api/registry
             secretName: tactical-heroes-api-env
             registryName: tactical-heroes-api-registry
-            backplane: true
+            valkey: true
     - repoURL: https://github.com/panixida-infrastructure/ci-cd.git
-      targetRevision: main
+      targetRevision: c9a3c7eddea0416b14dbf8e0c18a69f02b1a5fbd
       path: charts/application
       helm:
         releaseName: tactical-heroes-api-development
@@ -36,38 +36,23 @@ spec:
             enabled: false
           gateway:
             name: core-platform-public
+          volumes:
+            - name: valkey-ca
+              configMap:
+                name: valkey-trust
+          volumeMounts:
+            - name: valkey-ca
+              mountPath: /etc/valkey-ca
+              readOnly: true
           env:
             values:
+              SSL_CERT_DIR: /etc/ssl/certs:/etc/valkey-ca
               OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability.svc.cluster.local:4317
               OTEL_EXPORTER_OTLP_PROTOCOL: grpc
               OTEL_LOGS_EXPORTER: none
     - repoURL: https://github.com/tactical-heroes/api.git
       targetRevision: development
       ref: values
-    - repoURL: https://valkey.io/valkey-helm/
-      chart: valkey
-      targetRevision: "1.1.1"
-      helm:
-        releaseName: tactical-heroes-development-backplane
-        valuesObject:
-          fullnameOverride: tactical-heroes-development-backplane
-          auth:
-            enabled: true
-            usersExistingSecret: tactical-heroes-development-backplane
-            aclUsers:
-              default:
-                permissions: "&* +@connection +@pubsub +info +role"
-          extraConfig: |
-            save ""
-            appendonly no
-            maxmemory 32mb
-            maxmemory-policy noeviction
-          resources:
-            requests:
-              cpu: 25m
-              memory: 48Mi
-            limits:
-              memory: 128Mi
   destination:
     server: https://kubernetes.default.svc
     namespace: tactical-heroes-development
