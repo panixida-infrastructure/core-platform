@@ -28,6 +28,9 @@ spec:
           podSelector:
             matchLabels:
               gateway.envoyproxy.io/owning-gateway-name: core-platform
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sonarqube-repository-sync
       ports:
         - port: 8888
     - ports:
@@ -50,7 +53,9 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: wireguard-portal
           podSelector:
-            matchLabels:
-              app.kubernetes.io/name: wireguard-portal
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [wireguard-portal, sonarqube-repository-sync]
       ports:
         - port: 8080

@@ -130,7 +130,10 @@ GITHUB_APP_ID
 GITHUB_APP_PRIVATE_KEY
 ```
 
-The `SonarQube Repositories Sync` workflow reads this path and `secret/core-platform/sonarqube` through GitHub OIDC. A push to `main` that changes `inventory/sonarqube/repositories.json` automatically reconciles the complete inventory. The manual workflow dispatch remains available for a single-repository sync or token rotation. The workflow does not create or modify GitHub App registrations.
+The Contabo Job launched by `SonarQube Repositories Sync` reads this path and
+`secret/core-platform/sonarqube` through OpenBao Kubernetes authentication.
+See the [repository inventory](../inventory/sonarqube/README.md) for setup and
+manual dispatch.
 
 If Kubernetes API access is unavailable, run the `SonarQube GitHub Sync` workflow with confirmation `sync-sonarqube-github`. It authenticates to OpenBao with GitHub OIDC, reads only `core-platform/sonarqube`, and idempotently creates or updates the global GitHub integration through the public SonarQube API. No SonarQube credentials are stored in GitHub secrets or workflow artifacts.
 

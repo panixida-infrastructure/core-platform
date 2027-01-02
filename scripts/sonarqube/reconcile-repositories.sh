@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-openbao_addr="${OPENBAO_ADDR:-https://secrets.panixida.ru}"
-openbao_role="${OPENBAO_ROLE:-core-platform-github-actions}"
-openbao_audience="${OPENBAO_AUDIENCE:-https://github.com/panixida-infrastructure/core-platform}"
-sonar_url="${SONAR_URL:-https://sonar.panixida.ru}"
+openbao_addr="https://openbao.secrets.svc.cluster.local:8200"
+openbao_role="contabo-sonarqube-repositories"
+openbao_ca="/run/openbao/ca.crt"
+sonar_url=https://sonar.contabo.panixida.ru
+sonar_api=http://sonarqube.quality.svc:9000
 sonar_github_integration_key="${SONAR_GITHUB_INTEGRATION_KEY:-GitHub}"
 sonar_quality_gate="${SONAR_QUALITY_GATE:-Sonar way}"
 repository_filter="${REPOSITORY_FILTER:-}"
@@ -29,31 +30,10 @@ require_secret_key() {
 }
 
 openbao_login() {
-  if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" || -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]]; then
-    echo "::error::GitHub Actions OIDC environment is required"
-    exit 1
-  fi
-
-  local encoded_audience
-  local oidc_response
-  local jwt
-  local login_payload
-
-  encoded_audience="$(jq -rn --arg value "$openbao_audience" '$value|@uri')"
-  oidc_response="$(curl -fsS \
-    -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-    "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encoded_audience}")"
-  jwt="$(jq -r '.value' <<<"$oidc_response")"
-  login_payload="$(jq -nc \
-    --arg role "$openbao_role" \
-    --arg jwt "$jwt" \
-    '{role: $role, jwt: $jwt}')"
-
-  curl -fsS \
-    -X POST \
-    -H "Content-Type: application/json" \
-    -d "$login_payload" \
-    "${openbao_addr}/v1/auth/jwt/login" | jq -r '.auth.client_token'
+  jq -nc --arg role "$openbao_role" --rawfile jwt /run/openbao-token/token \
+    '{role: $role, jwt: $jwt}' | curl -fsS --max-time 15 --cacert "$openbao_ca" \
+    -H "Content-Type: application/json" --data-binary @- \
+    "${openbao_addr}/v1/auth/kubernetes/login" | jq -er '.auth.client_token'
 }
 
 openbao_read() {
@@ -61,7 +41,7 @@ openbao_read() {
   local path="$2"
 
   curl -fsS \
-    -H "X-Vault-Token: ${token}" \
+    --max-time 15 --cacert "$openbao_ca" -H "X-Vault-Token: ${token}" \
     "${openbao_addr}/v1/secret/data/${path}" | jq '.data.data // {}'
 }
 
@@ -117,7 +97,7 @@ for command_name in curl gh jq openssl sort uniq; do
   require_command "$command_name"
 done
 
-bash scripts/sonarqube/validate-repositories.sh "$inventory_file"
+bash /work/validate-repositories.sh "$inventory_file"
 
 if [[ "$rotate_tokens" != "true" && "$rotate_tokens" != "false" ]]; then
   echo "::error::ROTATE_SONAR_TOKENS must be true or false"
@@ -158,7 +138,7 @@ unset sonar_secret github_provisioner_secret
 branch_support_ready=false
 for _ in $(seq 1 120); do
   if curl -fsS -u "admin:${sonar_admin_password}" \
-    "${sonar_url}/api/plugins/installed" 2>/dev/null \
+    "${sonar_api}/api/plugins/installed" 2>/dev/null \
     | jq -e 'any(.plugins[]?; .key == "communityBranchPlugin")' >/dev/null; then
     branch_support_ready=true
     break
@@ -178,13 +158,13 @@ installations="$(curl -fsS \
   "https://api.github.com/app/installations?per_page=100")"
 
 if ! curl -fsS -u "admin:${sonar_admin_password}" \
-  "${sonar_url}/api/authentication/validate" | jq -e '.valid == true' >/dev/null; then
+  "${sonar_api}/api/authentication/validate" | jq -e '.valid == true' >/dev/null; then
   echo "::error::SonarQube administrator credentials are not valid"
   exit 1
 fi
 
 dop_settings="$(curl -fsS -u "admin:${sonar_admin_password}" \
-  "${sonar_url}/api/v2/dop-translation/dop-settings")"
+  "${sonar_api}/api/v2/dop-translation/dop-settings")"
 github_dop_setting_count="$(jq -r \
   --arg key "$sonar_github_integration_key" \
   '[.dopSettings[] | select(.type == "github" and .key == $key)] | length' \
@@ -235,11 +215,15 @@ for entry in "${repository_entries[@]}"; do
     exit 1
   fi
 
-  actual_repository="$(GH_TOKEN="$installation_token" gh api "repos/${repository}" --jq '.full_name')"
+  github_repository="$(GH_TOKEN="$installation_token" gh api "repos/${repository}")"
+  actual_repository="$(jq -er '.full_name' <<<"$github_repository")"
   if [[ "${actual_repository,,}" != "${repository,,}" ]]; then
     echo "::error::GitHub repository identity mismatch for ${repository}"
     exit 1
   fi
+
+  repository_id="$(jq -er '.id | numbers' <<<"$github_repository")"
+  GH_TOKEN="$installation_token" python3 -Bu /work/reconcile-wireguard.py "$repository" "$repository_id"
 
   if [[ -z "${configured_organizations[$repository_owner]+x}" ]]; then
     GH_TOKEN="$installation_token" gh variable set SONAR_HOST_URL \
@@ -258,7 +242,7 @@ for entry in "${repository_entries[@]}"; do
   fi
 
   curl -fsS -u "admin:${sonar_admin_password}" -X POST \
-    "${sonar_url}/api/alm_integrations/set_pat" \
+    "${sonar_api}/api/alm_integrations/set_pat" \
     --data-urlencode "almSetting=${sonar_github_integration_key}" \
     --data-urlencode "pat=${installation_token}" >/dev/null
 
@@ -282,7 +266,7 @@ for entry in "${repository_entries[@]}"; do
   bound_project_response="$(curl -fsS -u "admin:${sonar_admin_password}" -X PUT \
     -H "Content-Type: application/json" \
     -d "$bound_project_payload" \
-    "${sonar_url}/api/v2/dop-translation/bound-projects")"
+    "${sonar_api}/api/v2/dop-translation/bound-projects")"
   if [[ "$(jq -r '.newProjectCreated' <<<"$bound_project_response")" == "true" ]]; then
     echo "Created and bound SonarQube project ${project_key}"
   else
@@ -294,19 +278,19 @@ for entry in "${repository_entries[@]}"; do
     policy_arguments+=(--data-urlencode "value=30")
   fi
   curl -fsS -u "admin:${sonar_admin_password}" -X POST \
-    "${sonar_url}/api/new_code_periods/set" "${policy_arguments[@]}" >/dev/null
+    "${sonar_api}/api/new_code_periods/set" "${policy_arguments[@]}" >/dev/null
 
   # Existing branch overrides would otherwise retain the old accumulated period.
   branches="$(curl -fsS -u "admin:${sonar_admin_password}" --get \
-    "${sonar_url}/api/project_branches/list" --data-urlencode "project=${project_key}")"
+    "${sonar_api}/api/project_branches/list" --data-urlencode "project=${project_key}")"
   while IFS= read -r branch; do
     curl -fsS -u "admin:${sonar_admin_password}" -X POST \
-      "${sonar_url}/api/new_code_periods/unset" \
+      "${sonar_api}/api/new_code_periods/unset" \
       --data-urlencode "project=${project_key}" --data-urlencode "branch=${branch}" >/dev/null
   done < <(jq -r '.branches[].name' <<<"$branches")
 
   curl -fsS -u "admin:${sonar_admin_password}" -X POST \
-    "${sonar_url}/api/alm_settings/set_github_binding" \
+    "${sonar_api}/api/alm_settings/set_github_binding" \
     --data-urlencode "project=${project_key}" \
     --data-urlencode "almSetting=${sonar_github_integration_key}" \
     --data-urlencode "repository=${repository}" \
@@ -314,17 +298,17 @@ for entry in "${repository_entries[@]}"; do
     --data-urlencode "monorepo=false" >/dev/null
 
   curl -fsS -u "admin:${sonar_admin_password}" -X POST \
-    "${sonar_url}/api/projects/update_visibility" \
+    "${sonar_api}/api/projects/update_visibility" \
     --data-urlencode "project=${project_key}" \
     --data-urlencode "visibility=private" >/dev/null
 
   curl -fsS -u "admin:${sonar_admin_password}" -X POST \
-    "${sonar_url}/api/qualitygates/select" \
+    "${sonar_api}/api/qualitygates/select" \
     --data-urlencode "gateName=${sonar_quality_gate}" \
     --data-urlencode "projectKey=${project_key}" >/dev/null
 
   binding_repository="$(curl -fsS -u "admin:${sonar_admin_password}" --get \
-    "${sonar_url}/api/alm_settings/get_binding" \
+    "${sonar_api}/api/alm_settings/get_binding" \
     --data-urlencode "project=${project_key}" | jq -r '.repository // empty')"
   if [[ "${binding_repository,,}" != "${repository,,}" ]]; then
     echo "::error::SonarQube binding mismatch for ${project_key}"
@@ -332,7 +316,7 @@ for entry in "${repository_entries[@]}"; do
   fi
 
   token_search="$(curl -fsS -u "admin:${sonar_admin_password}" \
-    "${sonar_url}/api/user_tokens/search")"
+    "${sonar_api}/api/user_tokens/search")"
   named_token_exists="$(jq -r \
     --arg name "$token_name" \
     'any(.userTokens[]?; .name == $name)' <<<"$token_search")"
@@ -352,12 +336,12 @@ for entry in "${repository_entries[@]}"; do
   if [[ "$rotate_tokens" == "true" || "$matching_token_exists" != "true" || "$github_secret_exists" != "true" ]]; then
     if [[ "$named_token_exists" == "true" ]]; then
       curl -fsS -u "admin:${sonar_admin_password}" -X POST \
-        "${sonar_url}/api/user_tokens/revoke" \
+        "${sonar_api}/api/user_tokens/revoke" \
         --data-urlencode "name=${token_name}" >/dev/null
     fi
 
     generated_token="$(curl -fsS -u "admin:${sonar_admin_password}" -X POST \
-      "${sonar_url}/api/user_tokens/generate" \
+      "${sonar_api}/api/user_tokens/generate" \
       --data-urlencode "name=${token_name}" \
       --data-urlencode "type=PROJECT_ANALYSIS_TOKEN" \
       --data-urlencode "projectKey=${project_key}" | jq -r '.token')"

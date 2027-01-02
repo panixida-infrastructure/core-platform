@@ -41,6 +41,7 @@ class ContaboApps(unittest.TestCase):
     def test_schemas(self):
         docs = [r for resources in self.resources.values() for r in resources]
         docs.extend(entry for entry in self.entries if entry["kind"] != "Chart")
+        docs.append(read_yaml("scripts/sonarqube/job.yaml"))
         validate_schemas([self.root, *docs], self.version)
 
     def test_bootstrap(self):

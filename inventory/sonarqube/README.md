@@ -18,11 +18,13 @@ The reconciliation workflow:
 3. assigns the `Sonar way` quality gate;
 4. creates a project analysis token when required;
 5. writes `SONAR_TOKEN` and `SONAR_PROJECT_KEY` to the repository;
-6. writes `SONAR_HOST_URL` once per GitHub organization with visibility for all
+6. publishes a separate `WIREGUARD_CONFIG` to each repository using a peer owned
+   by the existing `/vpn-ci` account;
+7. writes `SONAR_HOST_URL` once per GitHub organization with visibility for all
    repositories and removes obsolete repository-level copies.
-7. reconciles the project's new-code policy and removes branch overrides so
+8. reconciles the project's new-code policy and removes branch overrides so
    branches inherit that policy;
-8. enables the SonarQube summary comment in GitHub pull requests.
+9. enables the SonarQube summary comment in GitHub pull requests.
 
 The chart configures the server-wide default to 30 days. Inventory policies are
 explicit, including for existing projects. Pull request analysis always compares
@@ -42,6 +44,20 @@ period. The policy changes which code contributes to the new-code Quality Gate.
 Changes to `repositories.json` are reconciled automatically after they reach
 `main`. Manual dispatch remains available for a single-repository sync or token
 rotation.
+
+The workflow starts a short-lived Job in Contabo through the existing SSH
+access. With the Contabo Kubernetes context, run
+`python scripts/kubernetes/configure-openbao.py --sonar-repositories` once
+to grant the Job read access to its two OpenBao paths. Confirm that the existing
+provisioning GitHub App and the Contabo SonarQube administrator credentials are
+available there. Start with a single repository using the workflow's
+`repository` input.
+
+The Portal associates each managed peer with the GitHub repository ID. A
+repeat sync keeps the same peer and secret. If the repository secret is
+missing, the Job can publish the existing managed peer again. For a secret
+with no matching record, the workflow warns and preserves the secret. Existing
+organization profiles stay in place during the migration.
 
 Existing analysis tokens are retained. Use the workflow's `rotate_tokens`
 input only when token rotation is required. Consumer workflow changes are made

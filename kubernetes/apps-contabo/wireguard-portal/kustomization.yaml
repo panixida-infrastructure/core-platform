@@ -5,6 +5,7 @@ resources:
   - gateway.yaml
   - portal.yaml
   - network.yaml
+  - sonarqube-repository-sync.yaml
 configMapGenerator:
   - name: wireguard-portal
     namespace: wireguard-portal
