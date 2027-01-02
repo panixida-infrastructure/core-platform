@@ -321,7 +321,10 @@ class ContaboApps(unittest.TestCase):
         cluster = self.resource("valkey", "ValkeyCluster", "cluster")
         spec = cluster["spec"]
         self.assertEqual((spec["shards"], spec["replicasPerShard"]), (3, 1))
-        self.assertEqual(spec["scheduling"]["node"]["spread"]["shard"]["mode"], "Required")
+        self.assertEqual(spec["scheduling"]["node"]["spread"], {
+            "shard": {"mode": "Required"},
+            "primaries": {"mode": "Preferred"},
+        })
         self.assertEqual(spec["persistence"]["reclaimPolicy"], "Retain")
         self.assertEqual(spec["config"]["appendonly"], "yes")
         self.assertEqual(spec["networking"]["discovery"]["preferredEndpointType"], "Hostname")
