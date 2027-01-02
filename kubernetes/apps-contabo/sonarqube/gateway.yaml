@@ -49,6 +49,9 @@ spec:
           podSelector:
             matchLabels:
               gateway.envoyproxy.io/owning-gateway-name: core-platform
+      ports:
+        - port: 9000
+    - from:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: wireguard-portal

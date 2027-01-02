@@ -355,6 +355,21 @@ class ContaboApps(unittest.TestCase):
                 "podSelector": {"matchLabels": {"gateway.envoyproxy.io/owning-gateway-name": "core-platform"}},
             }])
 
+    def test_sonarqube_repository_job_has_private_service_access(self):
+        job = read_yaml("scripts/sonarqube/job.yaml")
+        labels = job["spec"]["template"]["metadata"]["labels"]
+        namespace = job["metadata"]["namespace"]
+        source = {
+            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": namespace}},
+            "podSelector": {"matchLabels": labels},
+        }
+        for app, port in (("openbao", 8200), ("sonarqube", 9000), ("wireguard-portal", 8888)):
+            with self.subTest(app=app):
+                policy = self.resource(app, "NetworkPolicy", app)
+                peer = source if policy["metadata"]["namespace"] != namespace else {"podSelector": source["podSelector"]}
+                rule, = [r for r in policy["spec"]["ingress"] if r["from"] == [peer]]
+                self.assertEqual([p["port"] for p in rule["ports"]], [port])
+
     def test_ci_vpn_only_relays_to_sonarqube(self):
         ns = "envoy-gateway-system"
         service = self.resource("envoy-gateway", "Service", "sonarqube-ci-https")
