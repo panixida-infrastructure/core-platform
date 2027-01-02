@@ -250,7 +250,7 @@ def configure_application_valkey(operator, environment):
     password = base64.b64decode(encoded, validate=True).decode()
     if not re.fullmatch(r"[a-f0-9]{64}", password):
         raise SystemExit(f"Wait for the {environment} Valkey ACL credentials.")
-    publish_ca((namespace,), source="valkey", secret="valkey-tls", name="valkey-trust")
+    publish_ca((namespace,), source="valkey", secret="valkey-cluster-tls", name="valkey-trust")
     operator("kv", "put", f"secret/applications/tactical-heroes-api/contabo-{environment}-valkey", "-",
              body={"password": password})
 

@@ -8,104 +8,10 @@ metadata:
     argocd.argoproj.io/sync-wave: "2"
 spec:
   project: default
-  sources:
-    - repoURL: https://valkey.io/valkey-helm/
-      chart: valkey
-      targetRevision: "1.1.1"
-      helm:
-        valuesObject:
-          replica:
-            enabled: true
-            replicas: 2
-            replicationUser: replicator
-          persistence:
-            enabled: true
-            storageClass: longhorn-local
-            size: 2Gi
-          resources:
-            requests: &valkeyResources
-              cpu: 500m
-              memory: 512Mi
-            limits: *valkeyResources
-          extraConfig: |
-            maxmemory 256mb
-            maxmemory-policy noeviction
-            appendonly yes
-            tls-auto-reload-interval 3600
-          tls:
-            enabled: true
-            existingSecret: valkey-tls
-            serverPublicKey: tls.crt
-            serverKey: tls.key
-          auth:
-            enabled: true
-            usersExistingSecret: valkey-credentials
-            aclUsers:
-              default:
-                permissions: "+ping +info +role"
-              replicator:
-                permissions: >-
-                  ~* &* +multi +exec +ping +info +role +subscribe +publish +slaveof
-                  +replicaof +config|rewrite +client +failover +script|kill +psync +replconf
-              tactical-heroes-development:
-                permissions: "&tactical-heroes:development* +@connection +@pubsub +info +role"
-              tactical-heroes-production:
-                permissions: "&tactical-heroes:production* +@connection +@pubsub +info +role"
-          affinity:
-            podAntiAffinity:
-              requiredDuringSchedulingIgnoredDuringExecution:
-                - topologyKey: kubernetes.io/hostname
-                  labelSelector:
-                    matchLabels:
-                      app.kubernetes.io/name: valkey
-                      app.kubernetes.io/instance: valkey
-          podDisruptionBudget: &budget
-            enabled: true
-            maxUnavailable: 1
-          haproxy:
-            enabled: true
-            replicas: 2
-            podDisruptionBudget: *budget
-            resources:
-              requests:
-                cpu: 10m
-                memory: 32Mi
-              limits:
-                memory: 128Mi
-            affinity:
-              podAntiAffinity:
-                requiredDuringSchedulingIgnoredDuringExecution:
-                  - topologyKey: kubernetes.io/hostname
-                    labelSelector:
-                      matchLabels:
-                        app.kubernetes.io/name: valkey-haproxy
-                        app.kubernetes.io/instance: valkey
-          sentinel:
-            enabled: true
-            replicas: 3
-            quorum: 2
-            masterSet: valkey
-            existingSecret: valkey-credentials
-            extraConfig: |
-              tls-auto-reload-interval 3600
-            resources:
-              requests:
-                cpu: 50m
-                memory: 64Mi
-              limits:
-                memory: 64Mi
-            affinity:
-              podAntiAffinity:
-                requiredDuringSchedulingIgnoredDuringExecution:
-                  - topologyKey: kubernetes.io/hostname
-                    labelSelector:
-                      matchLabels:
-                        app.kubernetes.io/name: valkey-sentinel
-                        app.kubernetes.io/instance: valkey
-            podDisruptionBudget: *budget
-    - repoURL: https://github.com/panixida-infrastructure/core-platform.git
-      targetRevision: main
-      path: kubernetes/apps-contabo/valkey
+  source:
+    repoURL: https://github.com/panixida-infrastructure/core-platform.git
+    targetRevision: main
+    path: kubernetes/apps-contabo/valkey
   destination:
     server: https://kubernetes.default.svc
     namespace: valkey
@@ -116,6 +22,7 @@ spec:
     syncOptions:
       - CreateNamespace=true
       - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true
       - PruneLast=true
     retry:
       limit: 5
