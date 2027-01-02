@@ -5,6 +5,7 @@ from pathlib import Path
 import secrets
 import socket
 import struct
+import tempfile
 import subprocess
 import time
 import unittest
@@ -16,6 +17,61 @@ APP = ROOT / "kubernetes/apps-contabo/wireguard-portal"
 spec = importlib.util.spec_from_file_location("vpn", APP / "reconcile.py")
 vpn = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(vpn)
+
+
+class RefreshTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.state = Path(directory) / "peers"
+        self.metrics = vpn.Metrics()
+
+    @patch.object(vpn, "reconcile")
+    def test_failed_cycle_keeps_snapshot_and_retries_quickly(self, reconcile):
+        self.state.write_text("previous\n", encoding="utf-8")
+        modified = self.state.stat().st_mtime_ns
+
+        def fail(metrics):
+            with metrics.stage("portal_users"):
+                raise TimeoutError
+
+        reconcile.side_effect = fail
+        self.enterContext(patch("builtins.print"))
+        self.assertEqual(vpn.refresh(self.state, self.metrics), 2)
+        self.assertEqual(self.state.read_text(encoding="utf-8"), "previous\n")
+        self.assertEqual(self.state.stat().st_mtime_ns, modified)
+        metrics = self.metrics.render(self.state).decode()
+        self.assertIn('wireguard_reconcile_attempts_total{outcome="failure"} 1', metrics)
+        self.assertIn('wireguard_reconcile_stage_failures_total{stage="portal_users"} 1', metrics)
+        self.assertIn("wireguard_reconcile_snapshot_present 1", metrics)
+        self.assertIsNone(vpn.ATTEMPT_DEADLINE.get())
+
+    @patch.object(vpn, "reconcile", return_value=[])
+    @patch.object(vpn, "remaining_time", side_effect=[1, TimeoutError()])
+    def test_expired_attempt_cannot_publish_empty_snapshot(self, remaining_time, reconcile):
+        self.state.write_text("previous\n", encoding="utf-8")
+        self.enterContext(patch("builtins.print"))
+        self.assertEqual(vpn.refresh(self.state, self.metrics), 2)
+        self.assertEqual(self.state.read_text(encoding="utf-8"), "previous\n")
+        self.assertFalse(self.state.with_suffix(".tmp").exists())
+
+    @patch.object(vpn, "reconcile", return_value=[])
+    def test_success_publishes_empty_snapshot_and_restores_regular_interval(self, reconcile):
+        self.assertIn(b"wireguard_reconcile_snapshot_present 0", self.metrics.render(self.state))
+        self.state.write_text("previous\n", encoding="utf-8")
+        self.assertEqual(vpn.refresh(self.state, self.metrics), 20)
+        self.assertEqual(self.state.read_text(encoding="utf-8"), "")
+        metrics = self.metrics.render(self.state).decode()
+        self.assertIn('wireguard_reconcile_attempts_total{outcome="success"} 1', metrics)
+        self.assertIn("wireguard_reconcile_snapshot_age_seconds ", metrics)
+
+    @patch.object(vpn, "HTTPConnection")
+    @patch.object(vpn.time, "monotonic", return_value=100)
+    def test_request_does_not_exceed_remaining_budget(self, monotonic, connection):
+        connection.return_value.getresponse.return_value.status = 204
+        token = vpn.ATTEMPT_DEADLINE.set(103)
+        self.addCleanup(vpn.ATTEMPT_DEADLINE.reset, token)
+        vpn.request("example", "/", "", timeout=8)
+        connection.assert_called_once_with("example", timeout=3)
 
 
 class AccessTests(unittest.TestCase):
