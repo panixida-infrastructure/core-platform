@@ -3,7 +3,7 @@ data "twc_dns_zone" "panixida_ru" {
 }
 
 locals {
-  timeweb_records = {
+  timeweb_records = merge(local.timeweb_production_records, {
     identity              = "identity"
     secrets               = "secrets"
     grafana               = "grafana"
@@ -11,7 +11,7 @@ locals {
     k8s                   = "k8s"
     kargo                 = "kargo"
     universal_parser_demo = "universal-parser"
-  }
+  })
 }
 
 resource "twc_dns_rr" "timeweb" {
@@ -169,7 +169,6 @@ output "timeweb_gateway_ipv4" {
 
 output "dns_records" {
   value = merge(
-    { for key, name in local.contabo_production_records : key => "${name}.panixida.ru" },
     { for key, name in local.contabo_development_records : key => "${name}.panixida.ru" },
     { for key, name in local.timeweb_records : key => "${name}.panixida.ru" },
     {
