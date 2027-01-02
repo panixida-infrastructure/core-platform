@@ -48,6 +48,7 @@ spec:
         scopes: '[groups]'
         policy.csv: |
           g, /argocd-admins, role:admin
+          g, admin@panixida.ru, role:admin
           g, /argocd-viewers, role:readonly
     dex:
       enabled: false
