@@ -4,6 +4,7 @@
     "longhorn-system",
     "postgresql",
     "valkey",
+    "valkey-operator-system",
     "rustfs",
     "wireguard-portal",
     "knative-serving"
@@ -76,6 +77,19 @@
         "pattern": "v?(\\d+\\.\\d+\\.\\d+)"
       },
       "note": ""
+    },
+    {
+      "name": "Valkey Operator",
+      "installed": {
+        "namespace": "valkey-operator-system",
+        "imagePattern": "ghcr\\.io/valkey-io/valkey-operator",
+        "tagPattern": "v?(\\d+\\.\\d+\\.\\d+(?:-rc\\.?\\d+)?)"
+      },
+      "source": {
+        "kind": "github",
+        "repo": "valkey-io/valkey-operator"
+      },
+      "note": "Available tracks stable releases."
     },
     {
       "name": "RustFS",
