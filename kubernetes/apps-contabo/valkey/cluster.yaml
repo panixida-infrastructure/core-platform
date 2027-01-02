@@ -16,8 +16,6 @@ spec:
         shard:
           mode: Required
         primaries:
-          mode: Required
-        pods:
           mode: Preferred
   persistence:
     size: 2Gi
