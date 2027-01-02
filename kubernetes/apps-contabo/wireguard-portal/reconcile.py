@@ -78,7 +78,8 @@ def members():
 
 def portal(path, method="GET", body=None):
     basic = b64encode(f"{ADMIN}:{os.environ['PORTAL_TOKEN']}".encode()).decode()
-    return request("127.0.0.1:8888", "/api/v1/" + path, "Basic " + basic, method,
+    host = os.environ.get("PORTAL_ADDR", "127.0.0.1:8888")
+    return request(host, "/api/v1/" + path, "Basic " + basic, method,
                    json.dumps(body) if body is not None else None)
 
 

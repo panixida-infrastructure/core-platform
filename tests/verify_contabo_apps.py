@@ -41,6 +41,7 @@ class ContaboApps(unittest.TestCase):
     def test_schemas(self):
         docs = [r for resources in self.resources.values() for r in resources]
         docs.extend(entry for entry in self.entries if entry["kind"] != "Chart")
+        docs.append(read_yaml("scripts/sonarqube/job.yaml"))
         validate_schemas([self.root, *docs], self.version)
 
     def test_bootstrap(self):
@@ -354,6 +355,22 @@ class ContaboApps(unittest.TestCase):
                 "podSelector": {"matchLabels": {"gateway.envoyproxy.io/owning-gateway-name": "core-platform"}},
             }])
 
+    def test_sonarqube_repository_job_has_private_service_access(self):
+        job = read_yaml("scripts/sonarqube/job.yaml")
+        labels = job["spec"]["template"]["metadata"]["labels"]
+        namespace = job["metadata"]["namespace"]
+        source = {
+            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": namespace}},
+            "podSelector": {"matchLabels": labels},
+        }
+        for app, port in (("openbao", 8200), ("sonarqube", 9000), ("wireguard-portal", 8888)):
+            with self.subTest(app=app):
+                policy = self.resource(app, "NetworkPolicy", app)
+                target = self.apps[app]["spec"]["destination"]["namespace"]
+                peer = source if target != namespace else {"podSelector": source["podSelector"]}
+                rule, = [r for r in policy["spec"]["ingress"] if r.get("from") == [peer]]
+                self.assertEqual([p["port"] for p in rule["ports"]], [port])
+
     def test_ci_vpn_only_relays_to_sonarqube(self):
         ns = "envoy-gateway-system"
         service = self.resource("envoy-gateway", "Service", "sonarqube-ci-https")
@@ -630,7 +647,7 @@ class ContaboApps(unittest.TestCase):
         self.assertEqual(binding["subjects"], [{"kind": "ServiceAccount", "namespace": app,
                                                 "name": controller["spec"]["serviceAccountName"]}])
         rules = self.resource("openbao", "NetworkPolicy", "openbao")["spec"]["ingress"]
-        self.assertEqual(len(rules), 3)
+        self.assertEqual(len(rules), 4)
         eso, = [r for r in rules if r["from"][0].get("namespaceSelector") ==
                 {"matchLabels": {"kubernetes.io/metadata.name": app}}]
         self.assertEqual(eso["ports"], [{"port": 8200, "protocol": "TCP"}])

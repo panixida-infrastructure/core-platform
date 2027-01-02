@@ -73,6 +73,16 @@ spec:
                   ports:
                     - port: 8200
                       protocol: TCP
+                - from:
+                    - namespaceSelector:
+                        matchLabels:
+                          kubernetes.io/metadata.name: wireguard-portal
+                      podSelector:
+                        matchLabels:
+                          app.kubernetes.io/name: sonarqube-repository-sync
+                  ports:
+                    - port: 8200
+                      protocol: TCP
               egress:
                 - to:
                     - namespaceSelector:

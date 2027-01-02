@@ -71,6 +71,7 @@ GATEWAY_ROLES = {
     "contabo-telegram-gateway": ("observability", "core-platform/telegram-alert-gateway"),
     "contabo-telegram-kargo": (GATEWAY, "core-platform/github"),
 }
+SONAR_REPOSITORIES = "contabo-sonarqube-repositories"
 
 
 def publish_ca(namespaces=("secrets", "observability")):
@@ -160,8 +161,21 @@ def configure_gateway(write):
         })
 
 
+def configure_sonar_repositories(write):
+    paths = ("core-platform/github-provisioner", "core-platform/sonarqube")
+    write(f"sys/policies/acl/{SONAR_REPOSITORIES}", {
+        "policy": "\n".join(f'path "secret/data/{path}" {{ capabilities = ["read"] }}' for path in paths),
+    })
+    write(f"auth/kubernetes/role/{SONAR_REPOSITORIES}", {
+        "bound_service_account_names": ["sonarqube-repository-sync"],
+        "bound_service_account_namespaces": ["wireguard-portal"],
+        "audience": "openbao", "token_policies": [SONAR_REPOSITORIES],
+        "token_ttl": "10m", "token_max_ttl": "10m",
+    })
+
+
 def check_roles(roles):
-    if "contabo-observability" not in roles or set(roles) - {"contabo-observability", *GATEWAY_ROLES}:
+    if "contabo-observability" not in roles or set(roles) - {"contabo-observability", SONAR_REPOSITORIES, *GATEWAY_ROLES}:
         raise SystemExit("Review restored Kubernetes auth roles before granting TokenReview.")
 
 
@@ -179,12 +193,16 @@ def enable_token_review(roles):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--telegram-from-timeweb", metavar="CONTEXT")
+    migration = parser.add_mutually_exclusive_group()
+    migration.add_argument("--telegram-from-timeweb", metavar="CONTEXT")
+    migration.add_argument("--sonar-repositories", action="store_true")
     args = parser.parse_args()
     if args.telegram_from_timeweb:
         verify_timeweb_stopped(args.telegram_from_timeweb)
         verify_gateway_database()
         publish_ca(("observability", GATEWAY))
+    elif args.sonar_repositories:
+        publish_ca(("wireguard-portal",))
     else:
         publish_ca()
         with admin_session("secrets") as (_, api):
@@ -204,6 +222,9 @@ if __name__ == "__main__":
         verify_timeweb_stopped(args.telegram_from_timeweb)
         configure_gateway(write)
         print("Telegram gateway and Kargo access configured.")
+    elif args.sonar_repositories:
+        configure_sonar_repositories(write)
+        print("SonarQube repository sync access configured.")
     else:
         configure_auth(write, secret)
         enable_token_review(json.loads(operator("list", "-format=json", "auth/kubernetes/role")))
