@@ -116,7 +116,8 @@
       "repository": "panixida-infrastructure/telegram-alert-gateway",
       "projectKey": "panixida-infrastructure-telegram-alert-gateway",
       "projectName": "PANiXiDA Telegram Alert Gateway",
-      "newCode": "NUMBER_OF_DAYS"
+      "newCode": "NUMBER_OF_DAYS",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-templates/dotnet-backend-template",
