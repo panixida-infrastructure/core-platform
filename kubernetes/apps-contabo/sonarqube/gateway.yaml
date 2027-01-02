@@ -27,7 +27,10 @@ spec:
   hostnames:
     - sonar.contabo.panixida.ru
   rules:
-    - backendRefs:
+    - timeouts:
+        request: 15m
+        backendRequest: 15m
+      backendRefs:
         - name: sonarqube
           port: 9000
 ---
