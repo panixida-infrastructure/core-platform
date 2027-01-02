@@ -6,6 +6,9 @@ resources:
   - argocd-ui.yaml
   - cert-manager.yaml
   - cloudnative-pg.yaml
+  - development-kargo.yaml
+  - development-secrets.yaml
+  - dotnet-template-development.yaml
   - envoy-gateway.yaml
   - external-secrets.yaml
   - grafana.yaml
@@ -21,6 +24,8 @@ resources:
   - prune-protection.yaml
   - rustfs.yaml
   - sonarqube.yaml
+  - tactical-heroes-admin-development.yaml
+  - tactical-heroes-development.yaml
   - telegram-alert-gateway.yaml
   - telegram-alert-gateway-kargo.yaml
   - traces.yaml

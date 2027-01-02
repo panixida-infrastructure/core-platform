@@ -69,7 +69,13 @@ spec:
                         matchExpressions:
                           - key: app.kubernetes.io/instance
                             operator: In
-                            values: [external-secrets, telegram-kargo]
+                            values:
+                              - external-secrets
+                              - telegram-kargo
+                              - development-applications
+                              - dotnet-template-development
+                              - tactical-heroes-admin-development
+                              - tactical-heroes-development
                   ports:
                     - port: 8200
                       protocol: TCP

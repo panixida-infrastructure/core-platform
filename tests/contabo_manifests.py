@@ -31,7 +31,7 @@ def local_path(path):
     return resolved
 
 
-def render_helm(source, name, namespace, version, refs):
+def render_helm(source, name, namespace, version, refs, checkout=Path.cwd()):
     helm = source.get("helm", {})
     unsupported = helm.keys() - {"releaseName", "skipCrds", "valueFiles", "values", "valuesObject"}
     if unsupported:
@@ -49,7 +49,8 @@ def render_helm(source, name, namespace, version, refs):
         else:
             chart = f"oci://{repo.removeprefix('oci://')}/{chart}"
     else:
-        chart = local_path(source["path"])
+        chart = local_path(checkout / source["path"])
+        chart.relative_to(checkout)
 
     for file in helm.get("valueFiles", []):
         if file.startswith("$"):
@@ -65,12 +66,12 @@ def render_helm(source, name, namespace, version, refs):
     return render("helm", "template", helm.get("releaseName", name), chart, *flags, "-f", "-", values=values)
 
 
-def render_source(source, name, namespace, version, refs):
+def render_source(source, name, namespace, version, refs, checkout=Path.cwd()):
     options = source.get("directory", {})
     if "plugin" in source or source.get("kustomize") or options.keys() - {"recurse"}:
         raise ValueError(f"{name}: unsupported source overrides")
     if "chart" in source or "helm" in source:
-        return render_helm(source, name, namespace, version, refs)
+        return render_helm(source, name, namespace, version, refs, checkout)
 
     directory = local_path(source["path"])
     if any((directory / f).exists() for f in ("kustomization.yaml", "kustomization.yml", "Kustomization")):
@@ -87,16 +88,30 @@ def render_application(app, root, version):
         return render_sources(app, root, version, stack)
 
 
-def values_checkout(source, stack):
-    repo = source["repoURL"]
-    if (not re.fullmatch(r"https://github\.com/panixida-infrastructure/[a-z0-9-]+\.git", repo)
-            or source["targetRevision"] != "main" or source.keys() != {"repoURL", "targetRevision", "ref"}):
-        raise ValueError("Only public, values-only platform refs from main are supported")
+def checkout_source(repo, branch, path, stack):
     directory = Path(stack.enter_context(TemporaryDirectory(dir=Path.cwd())))
-    subprocess.run(["git", "clone", "--quiet", "--depth=1", "--branch=main", "--sparse", repo, directory],
-                   check=True, timeout=90)
-    subprocess.run(["git", "-C", directory, "sparse-checkout", "set", "deploy/helm"], check=True, timeout=90)
+    git = ["git", "-C", directory]
+    if re.fullmatch(r"[a-f0-9]{40}", branch):
+        subprocess.run(git + ["init", "--quiet"], check=True, timeout=90)
+        subprocess.run(git + ["sparse-checkout", "set", path], check=True, timeout=90)
+        subprocess.run(git + ["fetch", "--quiet", "--depth=1", repo, branch], check=True, timeout=90)
+        subprocess.run(git + ["checkout", "--quiet", "FETCH_HEAD"], check=True, timeout=90)
+    else:
+        subprocess.run(["git", "clone", "--quiet", "--depth=1", "--branch", branch, "--sparse", repo, directory],
+                       check=True, timeout=90)
+        subprocess.run(git + ["sparse-checkout", "set", path], check=True, timeout=90)
     return directory
+
+
+def values_checkout(source, stack):
+    repo, branch = source["repoURL"], source["targetRevision"]
+    platform = re.fullmatch(r"https://github\.com/panixida-infrastructure/[a-z0-9-]+\.git", repo) and branch == "main"
+    development = re.fullmatch(
+        r"https://github\.com/(tactical-heroes/(api|admin)|panixida-templates/dotnet-backend-template)\.git", repo
+    ) and branch == "development"
+    if not (platform or development) or source.keys() != {"repoURL", "targetRevision", "ref"}:
+        raise ValueError("Unsupported external Helm values source")
+    return checkout_source(repo, branch, "deploy/helm", stack)
 
 
 def render_sources(app, root, version, stack):
@@ -113,13 +128,21 @@ def render_sources(app, root, version, stack):
         raise ValueError(f"Unsupported root entry: {app['kind']}/{name}")
 
     sources = spec["sources"] if "sources" in spec else [spec["source"]]
-    refs = {}
+    refs, charts = {}, {}
     for source in sources:
         if "chart" not in source:
             if (source["repoURL"], source["targetRevision"]) != (root["repoURL"], root["targetRevision"]):
-                if "ref" not in source or "path" in source:
-                    raise ValueError(f"{name}: external Git sources must be values-only")
-                refs[source["ref"]] = values_checkout(source, stack)
+                if "ref" in source:
+                    refs[source["ref"]] = values_checkout(source, stack)
+                elif (source["repoURL"] == "https://github.com/panixida-infrastructure/ci-cd.git"
+                      and re.fullmatch(r"main|[a-f0-9]{40}", source["targetRevision"])
+                      and source.get("path") == "charts/application"
+                      and source.keys() == {"repoURL", "targetRevision", "path", "helm"}):
+                    charts[source["repoURL"]] = checkout_source(
+                        source["repoURL"], source["targetRevision"], source["path"], stack
+                    )
+                else:
+                    raise ValueError(f"{name}: unsupported external Git source")
                 continue
             if "ref" in source:
                 refs[source["ref"]] = Path.cwd()
@@ -128,7 +151,8 @@ def render_sources(app, root, version, stack):
     for source in sources:
         if "ref" in source and "path" not in source and "chart" not in source:
             continue
-        resources = render_source(source, name, spec["destination"]["namespace"], version, refs)
+        checkout = charts.get(source["repoURL"], Path.cwd())
+        resources = render_source(source, name, spec["destination"]["namespace"], version, refs, checkout)
         if not resources:
             raise ValueError(f"{name}: source produced no manifests")
         result.extend(resources)

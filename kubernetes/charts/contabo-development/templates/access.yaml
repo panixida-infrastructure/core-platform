@@ -1,0 +1,61 @@
+{{- if or .Values.app .Values.releases }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: openbao-reader
+  annotations:
+    argocd.argoproj.io/sync-wave: "-40"
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: openbao-reader-token
+  annotations:
+    argocd.argoproj.io/sync-wave: "-40"
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [openbao-reader]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: openbao-reader-token
+  annotations:
+    argocd.argoproj.io/sync-wave: "-40"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: openbao-reader-token
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Release.Namespace }}-external-secrets
+    namespace: external-secrets
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: openbao
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+spec:
+  controller: {{ .Release.Namespace }}
+  provider:
+    vault:
+      server: https://openbao.secrets.svc.cluster.local:8200
+      path: secret
+      version: v2
+      caProvider:
+        type: ConfigMap
+        name: openbao-trust
+        key: ca.crt
+      auth:
+        kubernetes:
+          mountPath: kubernetes
+          role: contabo-{{ .Release.Namespace }}
+          serviceAccountRef:
+            name: openbao-reader
+            audiences: [openbao]
+{{- end }}

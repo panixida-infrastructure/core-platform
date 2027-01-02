@@ -25,7 +25,7 @@ spec:
   promotionPolicies:
     - stageSelector:
         name: development
-      autoPromotionEnabled: true
+      autoPromotionEnabled: false
     - stageSelector:
         name: production
       autoPromotionEnabled: true

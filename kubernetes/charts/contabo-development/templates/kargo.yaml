@@ -1,0 +1,92 @@
+{{- if .Values.releases }}
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-40"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ProjectConfig
+metadata:
+  name: {{ .Release.Namespace }}
+spec:
+  promotionPolicies:
+    {{- range .Values.releases }}
+    - stageSelector:
+        name: {{ .name }}
+      autoPromotionEnabled: true
+    {{- end }}
+{{- range .Values.releases }}
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: {{ .name }}
+spec:
+  interval: 2m0s
+  freightCreationPolicy: Automatic
+  freightCreationCriteria:
+    expression: |
+      {{- range .images }}
+      imageFrom({{ .repo | quote }}) != nil &&
+      {{- end }}
+      {{- $first := index .images 0 }}
+      {{- range rest .images }}
+      imageFrom({{ $first.repo | quote }}).Tag == imageFrom({{ .repo | quote }}).Tag
+      {{- end }}
+  subscriptions:
+    {{- range .images }}
+    - image:
+        repoURL: {{ .repo }}
+        imageSelectionStrategy: NewestBuild
+        allowTagsRegexes:
+          - ^development-[0-9]+$
+        discoveryLimit: 20
+        strictSemvers: true
+        cacheByTag: true
+    {{- end }}
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: {{ .name }}
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: {{ .name }}
+      sources:
+        direct: true
+  promotionTemplate:
+    spec:
+      steps:
+        - uses: git-clone
+          config:
+            repoURL: {{ .repo }}
+            checkout:
+              - branch: development
+                path: ./repo
+        - uses: yaml-update
+          config:
+            path: ./repo/{{ .valuesFile }}
+            updates:
+              {{- range .images }}
+              - key: {{ .key }}
+                value: {{ printf "${{ imageFrom(%q).Tag }}" .repo | quote }}
+              {{- end }}
+        - uses: git-commit
+          config:
+            path: ./repo
+            message: "chore: promote development images"
+        - uses: git-push
+          config:
+            path: ./repo
+        - uses: argocd-update
+          config:
+            apps:
+              - name: {{ .application }}
+                namespace: argocd
+{{- end }}
+{{- end }}
