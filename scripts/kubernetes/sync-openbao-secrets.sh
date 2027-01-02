@@ -395,6 +395,14 @@ apply_kargo_repository_secret \
   "$tactical_heroes_registry_user" \
   "$tactical_heroes_registry_token"
 
+apply_kargo_repository_secret \
+  tactical-heroes-admin \
+  tactical-heroes-admin-migrator-image \
+  image \
+  ghcr.io/panixida/tactical-heroes/admin-ef-migrator \
+  "$tactical_heroes_registry_user" \
+  "$tactical_heroes_registry_token"
+
 apply_secret identity keycloak-secrets "$identity_secret" \
   KEYCLOAK_DB_HOST \
   KEYCLOAK_DB_PORT \
