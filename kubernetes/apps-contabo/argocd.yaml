@@ -45,10 +45,10 @@ spec:
           enablePKCEAuthentication: true
       rbac:
         policy.default: role:authenticated
-        scopes: '[groups, email]'
+        scopes: '[groups]'
         policy.csv: |
           g, /argocd-admins, role:admin
-          g, admin@panixida.ru, role:admin
+          g, 93e02f49-c2c2-402b-8124-373ad6d9148f, role:admin
           g, /argocd-viewers, role:readonly
     dex:
       enabled: false
