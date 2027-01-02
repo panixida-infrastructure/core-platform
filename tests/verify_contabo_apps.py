@@ -67,11 +67,15 @@ class ContaboApps(unittest.TestCase):
         self.assertEqual(headlamp["spec"]["template"]["metadata"]["annotations"]["autoscaling.knative.dev/min-scale"], "0")
         self.assertFalse(any(r["kind"] == "Deployment" for r in self.resources["headlamp"]))
         self.assertEqual(headlamp["spec"]["template"]["spec"]["hostAliases"], chart["global"]["hostAliases"])
-        bindings = [r for r in self.resources["headlamp"] if r["kind"] == "ClusterRoleBinding"]
-        self.assertEqual({r["roleRef"]["name"] for r in bindings}, {"view", "headlamp-cluster-view"})
-        for binding in bindings:
-            self.assertEqual([(s["kind"], s["name"]) for s in binding["subjects"]],
-                             [("Group", "keycloak:headlamp-viewers")])
+        bindings = {
+            r["metadata"]["name"]: (r["roleRef"]["name"], [(s["kind"], s["name"]) for s in r["subjects"]])
+            for r in self.resources["headlamp"] if r["kind"] == "ClusterRoleBinding"
+        }
+        self.assertEqual(bindings, {
+            "headlamp-admins": ("cluster-admin", [("Group", "keycloak:headlamp-admins")]),
+            "headlamp-viewers": ("view", [("Group", "keycloak:headlamp-viewers")]),
+            "headlamp-cluster-view": ("headlamp-cluster-view", [("Group", "keycloak:headlamp-viewers")]),
+        })
         role = self.resource("headlamp", "ClusterRole", "headlamp-cluster-view")
         for rule in role["rules"]:
             self.assertNotIn("secrets", rule["resources"])
