@@ -223,7 +223,7 @@ Local accounts remain available in Argo CD, Grafana, Kargo and WireGuard Portal.
 
 [Grafana](https://grafana.contabo.panixida.ru) uses the private gateway, the restored
 `grafana` database and the shared dashboard definitions. The collector scrapes
-CloudNativePG, both Valkey instances and each Kubernetes API server.
+CloudNativePG, each Valkey shard member and each Kubernetes API server.
 
 Before the first start, verify the restored account against Keycloak, remap its
 OAuth subject and revoke copied sessions in Contabo. Retire the old datasource
@@ -289,18 +289,23 @@ Verify off-site backup and restore before migrating Timeweb data.
 
 ### Contabo Valkey
 
-The [Valkey application](../kubernetes/apps-contabo/valkey.yaml) runs a primary
-and one asynchronous replica on separate nodes with local volumes. Three
-Sentinels elect a primary with a quorum of two. Failover can lose recent writes.
+[Valkey Operator](../kubernetes/apps-contabo/valkey-operator.yaml) runs the
+[Valkey application](../kubernetes/apps-contabo/valkey.yaml) with three shards.
+Each shard has a primary and an asynchronous replica on separate nodes. AOF
+lives on retained Longhorn volumes. Clients discover the topology over TLS at
+`valkey-cluster.valkey.svc.cluster.local:6379`.
 
-Argo CD creates `valkey-credentials` on first sync and preserves it on subsequent
-syncs. Keep it with the cluster. cert-manager issues the internal TLS certificate.
-Ingress is limited to Valkey and Sentinel pods. Add client ACLs and ingress rules
-before connecting applications.
+Before switching from Sentinel, pause clients and check `INFO keyspace` on its
+primary. If it contains keys, take an off-cluster backup and plan a separate
+key migration that preserves TTLs. The new shard volumes start empty. Keep the
+old PVCs and `valkey-credentials` until rollback is no longer needed.
 
-Check `kubectl -n valkey get sts,pods,pvc,pdb -o wide`. Query
-`valkey-sentinel.valkey.svc:26379` over TLS for primary set `valkey`.
-The `valkey` service routes to both instances and is unsafe for writes.
+Check `kubectl -n valkey get valkeyclusters,valkeynodes,pods,pvc -o wide` and wait
+for the `cluster` resource to become Ready. Verify all 16,384 slots, the three
+primary/replica pairs, SignalR across API replicas and six exporter targets.
+Run the application access configuration to publish the CA and credentials before
+starting clients. To roll back, restore the previous Valkey manifests and use
+the retained Sentinel PVCs before resuming clients.
 
 ### Contabo OpenBao
 
@@ -402,8 +407,8 @@ promotion when the cutover configuration merges.
    The script checks the stopped development deployments and promotions, the
    staged database destinations and the RustFS configuration before granting
    access. It publishes the existing Valkey CA and the dedicated development ACL
-   credential. The API uses the existing Valkey chart's TLS primary endpoint
-   and a dedicated SignalR channel prefix. Check the Valkey rollout, the
+   credential. The API uses the shared Valkey Cluster over TLS with a dedicated
+   SignalR channel prefix. Check the Valkey rollout, the
    SecretStores, the migration jobs and the deployments.
 5. Run the OpenTofu Plan workflow for `dns`. Expect three existing A records
    to move to Contabo node A and three new records for node B. Apply `dns`
@@ -416,6 +421,31 @@ promotion when the cutover configuration merges.
 For rollback, stop the Contabo development workloads and promotions, reconcile
 any writes before resuming Timeweb and re-point both sets of A records. Keep the
 original Timeweb databases available until validation finishes.
+
+### Contabo production cutover
+
+Complete the development DNS apply before merging the production cutover. Finish
+the Tactical Heroes `development` to `main` release reviews and verify that CI
+published matching production app and migrator images for the selected release.
+The production workloads track `main`. Kargo in `production-applications`
+selects only `production-*` images.
+
+Follow the same handoff as development. Stop the three Timeweb production
+deployments and promotions, reconcile final writes and verify recovery before
+starting Contabo. Use `tactical_heroes_prod` and `dotnet_template_prod`. Stage the
+environment values under
+`applications/{tactical-heroes-api,tactical-heroes-admin,dotnet-template}/contabo-production`.
+Keep production OAuth certificates and client credentials. Reconcile the
+production objects and their stored version IDs and use a production-scoped RustFS
+credential. The shared Valkey Cluster has a separate production ACL and SignalR
+channel prefix.
+
+With the private Contabo admin context active, run
+`python scripts/kubernetes/configure-openbao.py --production-from-timeweb <timeweb-context>`.
+Check that the selected production images are ready in Contabo, then run the
+OpenTofu `dns` plan. Confirm that its changes are limited to the three production
+hostnames on the two Contabo ingress nodes. Apply after validation. Check the API, Admin sign-in, SignalR, the
+.NET Template, file uploads and downloads, and a production Kargo promotion.
 
 ### Contabo metrics
 

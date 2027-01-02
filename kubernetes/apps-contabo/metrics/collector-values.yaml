@@ -164,13 +164,18 @@ alternateConfig:
               - source_labels: [__meta_kubernetes_pod_label_cnpg_io_instanceRole]
                 target_label: postgres_role
           - job_name: valkey
-            static_configs:
-              - targets: [valkey-exporter.valkey.svc:9121]
-                labels:
-                  instance: valkey-0
-              - targets: [valkey-exporter.valkey.svc:9122]
-                labels:
-                  instance: valkey-1
+            kubernetes_sd_configs:
+              - role: pod
+                namespaces:
+                  names: [valkey]
+            relabel_configs:
+              - source_labels: [__meta_kubernetes_pod_label_valkey_io_cluster, __meta_kubernetes_pod_container_port_number, __meta_kubernetes_pod_phase]
+                regex: 'cluster;9121;Running'
+                action: keep
+              - source_labels: [__meta_kubernetes_pod_name]
+                target_label: instance
+              - source_labels: [__meta_kubernetes_pod_label_valkey_io_shard_index]
+                target_label: shard
           - job_name: alertmanager
             static_configs:
               - targets: [alertmanager.observability.svc.cluster.local:9093]

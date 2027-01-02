@@ -1,0 +1,5 @@
+apiVersion: v2
+name: contabo-applications
+description: Contabo application access and releases
+type: application
+version: 0.1.0

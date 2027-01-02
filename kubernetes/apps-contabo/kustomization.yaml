@@ -9,6 +9,7 @@ resources:
   - development-kargo.yaml
   - development-secrets.yaml
   - dotnet-template-development.yaml
+  - dotnet-template-production.yaml
   - envoy-gateway.yaml
   - external-secrets.yaml
   - grafana.yaml
@@ -21,13 +22,18 @@ resources:
   - metrics.yaml
   - openbao.yaml
   - postgresql.yaml
+  - production-kargo.yaml
+  - production-secrets.yaml
   - prune-protection.yaml
   - rustfs.yaml
   - sonarqube.yaml
   - tactical-heroes-admin-development.yaml
+  - tactical-heroes-admin-production.yaml
   - tactical-heroes-development.yaml
+  - tactical-heroes-production.yaml
   - telegram-alert-gateway.yaml
   - telegram-alert-gateway-kargo.yaml
   - traces.yaml
+  - valkey-operator.yaml
   - valkey.yaml
   - wireguard-portal.yaml

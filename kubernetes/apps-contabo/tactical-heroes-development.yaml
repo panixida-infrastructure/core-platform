@@ -12,14 +12,14 @@ spec:
   sources:
     - repoURL: https://github.com/panixida-infrastructure/core-platform.git
       targetRevision: main
-      path: kubernetes/charts/contabo-development
+      path: kubernetes/charts/contabo-applications
       helm:
         releaseName: tactical-heroes-development
         valuesObject:
           app:
             configuration: applications/tactical-heroes-api/contabo-development
             registry: applications/tactical-heroes-api/registry
-            secretName: tactical-heroes-api-env
+            secretName: tactical-heroes-api-config
             registryName: tactical-heroes-api-registry
             valkey: true
     - repoURL: https://github.com/panixida-infrastructure/ci-cd.git
@@ -45,6 +45,7 @@ spec:
               mountPath: /etc/valkey-ca
               readOnly: true
           env:
+            secretName: tactical-heroes-api-config
             values:
               SSL_CERT_DIR: /etc/ssl/certs:/etc/valkey-ca
               OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability.svc.cluster.local:4317

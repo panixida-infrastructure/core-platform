@@ -42,7 +42,7 @@ spec:
         repoURL: {{ .repo }}
         imageSelectionStrategy: NewestBuild
         allowTagsRegexes:
-          - ^development-[0-9]+$
+          - ^{{ $.Values.environment }}-[0-9]+$
         discoveryLimit: 20
         strictSemvers: true
         cacheByTag: true
@@ -66,7 +66,7 @@ spec:
           config:
             repoURL: {{ .repo }}
             checkout:
-              - branch: development
+              - branch: {{ $.Values.branch }}
                 path: ./repo
         - uses: yaml-update
           config:
@@ -79,7 +79,7 @@ spec:
         - uses: git-commit
           config:
             path: ./repo
-            message: "chore: promote development images"
+            message: "chore: promote {{ $.Values.environment }} images"
         - uses: git-push
           config:
             path: ./repo

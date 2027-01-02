@@ -23,11 +23,13 @@ KUBE_AUTH = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 
 
 def version(value):
-    match = re.fullmatch(r"(\d+(?:\.\d+){0,3})(?:\+k0s\.(\d+))?", value)
+    match = re.fullmatch(r"(\d+(?:\.\d+){0,3})(?:\+k0s\.(\d+)|-rc\.?(\d+))?", value)
     if not match:
-        raise ValueError("Not a stable numeric version")
+        raise ValueError("Unsupported release version")
     parts = tuple(map(int, match[1].split(".")))
-    return parts + (0,) * (4 - len(parts)) + (int(match[2] or 0),)
+    build = int(match[2] or 0)
+    candidate = match[3]
+    return parts + (0,) * (4 - len(parts)) + (build, candidate is None, int(candidate or 0))
 
 
 def extract(pattern, value):

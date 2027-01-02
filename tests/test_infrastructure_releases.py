@@ -47,7 +47,9 @@ class VersionTests(unittest.TestCase):
         self.assertGreater(releases.version("1.10.0"), releases.version("1.9.99"))
         self.assertEqual(releases.version("1.37"), releases.version("1.37.0"))
         self.assertGreater(releases.version("1.36.4+k0s.1"), releases.version("1.36.4+k0s.0"))
-        for value in ("latest", "v1.2.3", "1.2.3-rc1", "1.2.3beta", ""):
+        self.assertGreater(releases.version("1.0.0"), releases.version("1.0.0-rc2"))
+        self.assertGreater(releases.version("1.0.0-rc10"), releases.version("1.0.0-rc.2"))
+        for value in ("latest", "v1.2.3", "1.2.3-rc", "1.2.3beta", ""):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 releases.version(value)
 
@@ -282,6 +284,23 @@ class MonitorTests(unittest.TestCase):
                 self.monitor.poll(client, START)
             self.assertEqual(self.monitor.rows[0]["status"], "inventory_failed")
             self.assertEqual(self.monitor.events, [])
+
+    def test_valkey_operator_release_candidate_waits_for_newer_stable_version(self):
+        catalog = json.loads((FILES / "contabo-releases.json").read_text(encoding="utf-8"))
+        self.config["components"] = [next(c for c in catalog["components"] if c["name"] == "Valkey Operator")]
+        self.client.pods = [pod("ghcr.io/valkey-io/valkey-operator:v1.0.0-rc1", "valkey-operator-system")]
+        self.client.release = {"version": "0.10.0", "url": "https://github.com/valkey-io/valkey-operator/releases/tag/v0.10.0"}
+        self.monitor.poll(self.client, START)
+        row, = self.monitor.rows
+        self.assertEqual((row["current_version"], row["latest_version"], row["status"]),
+                         ("1.0.0-rc1", "0.10.0", "current"))
+        self.assertFalse(self.monitor.events)
+
+        self.client.release = {"version": "1.0.0", "url": "https://github.com/valkey-io/valkey-operator/releases/tag/v1.0.0"}
+        self.monitor.poll(self.client, START + releases.DAY)
+        event, = self.monitor.events
+        self.assertEqual((event["component"], event["current_version"], event["latest_version"]),
+                         ("Valkey Operator", "1.0.0-rc1", "1.0.0"))
 
     def test_daily_check_and_restart_do_not_repeat_event(self):
         self.monitor.poll(self.client, START)

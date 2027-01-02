@@ -171,7 +171,10 @@ class ContaboApps(unittest.TestCase):
             if name == "core-platform":
                 namespaces.append("headlamp")
             else:
-                namespaces += ["tactical-heroes-development", "dotnet-template-development"]
+                namespaces += [
+                    "tactical-heroes-development", "dotnet-template-development",
+                    "tactical-heroes-production", "tactical-heroes-admin-production", "dotnet-template-production",
+                ]
             self.assertCountEqual(rule["values"], namespaces)
         internal = self.resource(app, "Gateway", "core-platform")["spec"]
         self.assertNotIn("infrastructure", internal)
@@ -231,18 +234,27 @@ class ContaboApps(unittest.TestCase):
                 self.assertNotIn("Prune=false", policy["syncOptions"])
 
     def test_development_cutover(self):
+        self.verify_application_routes_and_releases("development", "development")
+
+    def test_production_cutover(self):
+        self.verify_application_routes_and_releases("production", "main")
+
+    def verify_application_routes_and_releases(self, environment, branch):
+        namespace = self.resource(f"{environment}-secrets", "Namespace", f"{environment}-applications")
+        self.assertEqual(namespace["metadata"]["labels"].get("kargo.akuity.io/project"), "true")
         public = self.resource("envoy-gateway", "Gateway", "core-platform-public")["spec"]
         releases = {
-            "tactical-heroes-development": "tactical-heroes-api",
-            "tactical-heroes-admin-development": "tactical-heroes-admin",
-            "dotnet-template-development": "dotnet-template",
+            "tactical-heroes": "tactical-heroes-api",
+            "tactical-heroes-admin": "tactical-heroes-admin",
+            "dotnet-template": "dotnet-template",
         }
-        for namespace, release in releases.items():
+        for project, release in releases.items():
+            namespace = f"{project}-{environment}"
             with self.subTest(application=namespace):
                 app = self.apps[namespace]
                 self.assertEqual(app["spec"]["destination"]["namespace"], namespace)
                 self.assertEqual(app["metadata"]["annotations"]["kargo.akuity.io/authorized-stage"],
-                                 f"development-applications:{release}")
+                                 f"{environment}-applications:{release}")
                 store = self.resource(namespace, "SecretStore", "openbao")["spec"]
                 self.assertEqual(store["controller"], namespace)
                 provider = store["provider"]["vault"]
@@ -259,31 +271,69 @@ class ContaboApps(unittest.TestCase):
                 self.assertEqual(listener["allowedRoutes"]["namespaces"]["selector"]["matchLabels"],
                                  {"kubernetes.io/metadata.name": namespace})
 
-                stage = self.resource("development-kargo", "Stage", release)
-                warehouse = self.resource("development-kargo", "Warehouse", release)["spec"]
+                stage = self.resource(f"{environment}-kargo", "Stage", release)
+                warehouse = self.resource(f"{environment}-kargo", "Warehouse", release)["spec"]
                 self.assertEqual(len(warehouse["subscriptions"]), 2)
+                for subscription in warehouse["subscriptions"]:
+                    self.assertEqual(subscription["image"]["allowTagsRegexes"], [f"^{environment}-[0-9]+$"])
                 steps = stage["spec"]["promotionTemplate"]["spec"]["steps"]
-                self.assertEqual(steps[0]["config"]["checkout"][0]["branch"], "development")
+                self.assertEqual(steps[0]["config"]["checkout"][0]["branch"], branch)
                 self.assertEqual(steps[-1]["config"]["apps"], [{"name": namespace, "namespace": "argocd"}])
 
     def test_development_uses_shared_valkey(self):
-        app = "tactical-heroes-development"
-        secret = self.resource(app, "ExternalSecret", "tactical-heroes-api-env")["spec"]
+        self.verify_shared_valkey("development")
+
+    def test_production_uses_shared_valkey(self):
+        self.verify_shared_valkey("production")
+
+    def verify_shared_valkey(self, environment):
+        app = f"tactical-heroes-{environment}"
+        secret = self.resource(app, "ExternalSecret", "tactical-heroes-api-config")["spec"]
         template = secret["target"]["template"]["data"]
-        database = "valkey-haproxy.valkey.svc.cluster.local"
-        self.assertIn(database + ":6379,ssl=true", template["ConnectionStrings__Redis"])
-        self.assertIn("user=tactical-heroes-development", template["ConnectionStrings__Redis"])
-        self.assertEqual(template["SignalR__Redis__ChannelPrefix"], "tactical-heroes:development")
-        workload = self.resource(app, "Deployment", "tactical-heroes-api-development-application")
+        database = "valkey-cluster.valkey.svc.cluster.local"
+        self.assertIn(database + ":6379,ssl=true,sslHost=" + database, template["ConnectionStrings__Redis"])
+        self.assertIn(f"user=tactical-heroes-{environment}", template["ConnectionStrings__Redis"])
+        self.assertEqual(template["SignalR__Redis__ChannelPrefix"], f"tactical-heroes:{environment}")
+        workload = self.resource(app, "Deployment", f"tactical-heroes-api-{environment}-application")
         pod = workload["spec"]["template"]["spec"]
         self.assertIn({"name": "valkey-ca", "configMap": {"name": "valkey-trust"}}, pod["volumes"])
+        secret_ref = {"secretRef": {"name": secret["target"]["name"]}}
+        self.assertTrue(any(secret_ref in container.get("envFrom", []) for container in pod["containers"]))
         self.assertFalse(any(r["kind"] == "StatefulSet" for r in self.resources[app]))
-        service = self.resource("valkey", "Service", "valkey-haproxy")["spec"]
-        self.assertEqual(service["type"], "ClusterIP")
-        policy = self.resource("valkey", "NetworkPolicy", "valkey-development-primary")["spec"]
-        proxy = self.resource("valkey", "Deployment", "valkey-haproxy")["spec"]["template"]
-        self.assertTrue(policy["podSelector"]["matchLabels"].items() <= proxy["metadata"]["labels"].items())
-        self.assertIn(database, self.resource("valkey", "Certificate", "valkey-tls")["spec"]["dnsNames"])
+        cluster = self.resource("valkey", "ValkeyCluster", "cluster")["spec"]
+        acl = next(user for user in cluster["acl"]["users"] if user["name"] == app)
+        self.assertEqual(acl["password"]["secret"]["name"], "valkey-credentials")
+        self.assertIn("cluster|nodes", acl["commands"]["allow"])
+        self.assertEqual(acl["channels"]["patterns"], [f"tactical-heroes:{environment}*"])
+        cert = self.resource("valkey", "Certificate", "valkey-cluster-tls")["spec"]
+        self.assertEqual(cluster["networking"]["tls"]["certificates"]["server"]["secretName"], cert["secretName"])
+        self.assertEqual(cert["dnsNames"], [database, "*." + database])
+        policy = self.resource("valkey", "NetworkPolicy", "valkey-cluster")["spec"]
+        self.assertEqual(policy["podSelector"]["matchLabels"]["valkey.io/cluster"], "cluster")
+        peer = {
+            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": app}},
+            "podSelector": {"matchLabels": {"app.kubernetes.io/instance": f"tactical-heroes-api-{environment}"}},
+        }
+        self.assertTrue(any(peer in rule["from"] and rule["ports"] == [{"port": 6379}]
+                            for rule in policy["ingress"]))
+
+    def test_valkey_cluster_topology(self):
+        cluster = self.resource("valkey", "ValkeyCluster", "cluster")
+        spec = cluster["spec"]
+        self.assertEqual((spec["shards"], spec["replicasPerShard"]), (3, 1))
+        self.assertEqual(spec["scheduling"]["node"]["spread"]["shard"]["mode"], "Required")
+        self.assertEqual(spec["persistence"]["reclaimPolicy"], "Retain")
+        self.assertEqual(spec["config"]["appendonly"], "yes")
+        self.assertEqual(spec["networking"]["discovery"]["preferredEndpointType"], "Hostname")
+        self.assertIn("Prune=false", cluster["metadata"]["annotations"]["argocd.argoproj.io/sync-options"])
+        self.assertFalse(any(resource["kind"] in ("StatefulSet", "Deployment", "Service")
+                             for resource in self.resources["valkey"]))
+        operator = self.resource("valkey-operator", "Deployment", "valkey-operator")
+        containers = operator["spec"]["template"]["spec"]["containers"]
+        self.assertTrue(any(c["image"].endswith(":v1.0.0-rc1") for c in containers))
+        crd = self.resource("valkey-operator", "CustomResourceDefinition", "valkeyclusters.valkey.io")
+        self.assertIn({"name": "v1beta1", "storage": True},
+                      [{"name": version["name"], "storage": version["storage"]} for version in crd["spec"]["versions"]])
 
     def test_prune_protection(self):
         policy, = [r for r in self.entries if r["kind"] == "ValidatingAdmissionPolicy"]
@@ -317,6 +367,7 @@ class ContaboApps(unittest.TestCase):
             ("apiextensions.k8s.io", "customresourcedefinitions"), ("external-secrets.io", "externalsecrets"),
             ("postgresql.cnpg.io", "clusters"), ("postgresql.cnpg.io", "databases"),
             ("postgresql.cnpg.io", "databaseroles"), ("postgresql.cnpg.io", "backups"),
+            ("valkey.io", "valkeyclusters"), ("valkey.io", "valkeynodes"),
             ("storage.k8s.io", "storageclasses"), ("longhorn.io", "volumes"), ("longhorn.io", "backups"),
             ("argoproj.io", "applications"), ("argoproj.io", "applicationsets"), ("helm.k0sproject.io", "charts"),
         })

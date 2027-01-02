@@ -66,6 +66,7 @@ spec:
     namespace: dotnet-template-production
   syncPolicy:
     automated:
+      enabled: false
       prune: true
       selfHeal: true
     syncOptions:

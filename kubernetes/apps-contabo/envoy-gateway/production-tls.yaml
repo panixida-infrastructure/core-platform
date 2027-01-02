@@ -1,0 +1,44 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: tactical-heroes-production
+  namespace: envoy-gateway-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  secretName: tactical-heroes-production-tls
+  issuerRef:
+    name: letsencrypt-production
+    kind: Issuer
+  dnsNames:
+    - api.tactical-heroes.panixida.ru
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: tactical-heroes-admin-production
+  namespace: envoy-gateway-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  secretName: tactical-heroes-admin-production-tls
+  issuerRef:
+    name: letsencrypt-production
+    kind: Issuer
+  dnsNames:
+    - tactical-heroes.panixida.ru
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: dotnet-template-production
+  namespace: envoy-gateway-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  secretName: dotnet-template-production-tls
+  issuerRef:
+    name: letsencrypt-production
+    kind: Issuer
+  dnsNames:
+    - api.dotnet-template.panixida.ru

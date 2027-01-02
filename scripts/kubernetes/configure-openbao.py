@@ -73,15 +73,16 @@ GATEWAY_ROLES = {
     "contabo-telegram-kargo": (GATEWAY, "core-platform/github"),
 }
 SONAR_REPOSITORIES = "contabo-sonarqube-repositories"
-DEVELOPMENT = {
-    "tactical-heroes-development": ("tactical-heroes-api", "tactical_heroes_dev", "tactical-heroes", "tactical-heroes-api"),
-    "tactical-heroes-admin-development": ("tactical-heroes-admin", "tactical_heroes_dev", "tactical-heroes-admin",
-                                          "tactical-heroes-admin"),
-    "dotnet-template-development": ("dotnet-template", "dotnet_template_dev", "dotnet-template", "dotnet-template"),
-}
-DEVELOPMENT_KARGO = "development-applications"
-DEVELOPMENT_ROLES = {"contabo-" + namespace for namespace in (*DEVELOPMENT, DEVELOPMENT_KARGO)}
-DEVELOPMENT_VALKEY = "applications/tactical-heroes-api/contabo-development-valkey"
+APPLICATIONS = (
+    ("tactical-heroes-api", "tactical_heroes", "tactical-heroes"),
+    ("tactical-heroes-admin", "tactical_heroes", "tactical-heroes-admin"),
+    ("dotnet-template", "dotnet_template", "dotnet-template"),
+)
+DATABASE_SUFFIX = {"development": "dev", "production": "prod"}
+APPLICATION_ROLES = {
+    f"contabo-{project}-{environment}"
+    for environment in DATABASE_SUFFIX for _, _, project in APPLICATIONS
+} | {f"contabo-{environment}-applications" for environment in DATABASE_SUFFIX}
 
 
 def publish_ca(namespaces=("secrets", "observability"), *, source="secrets", secret="openbao-tls",
@@ -185,41 +186,44 @@ def configure_sonar_repositories(write):
     })
 
 
-def verify_development_timeweb(context):
+def verify_application_stop(context, environment):
     def get(namespace, kind, *args):
         return json.loads(kubectl("--context", context, "-n", namespace, "get", kind, *args, "-o", "json"))
 
     get("argocd", "applications.argoproj.io", "core-platform")
-    for namespace, (_, _, project, release) in DEVELOPMENT.items():
+    for release, _, project in APPLICATIONS:
+        namespace = f"{project}-{environment}"
         app = get("argocd", "applications.argoproj.io", namespace)
         if app["spec"]["syncPolicy"].get("automated", {}).get("enabled") is not False:
             raise SystemExit(f"Disable Timeweb auto-sync for {namespace}.")
         phase = app.get("status", {}).get("operationState", {}).get("phase")
         if app.get("operation") or phase in {"Running", "Terminating"}:
             raise SystemExit(f"Wait for the Timeweb sync in {namespace} to finish.")
-        deployment = get(namespace, "deployment", release + "-development-application")
+        deployment = get(namespace, "deployment", f"{release}-{environment}-application")
         status = deployment.get("status", {})
         if (deployment["spec"]["replicas"] or status.get("replicas", 0)
                 or status.get("observedGeneration") != deployment["metadata"]["generation"]):
             raise SystemExit(f"Wait for the Timeweb pods in {namespace} to terminate.")
-        selector = f"app.kubernetes.io/instance={release}-development"
+        selector = f"app.kubernetes.io/instance={release}-{environment}"
         pods = get(namespace, "pods", "-l", selector)["items"]
         if any(pod.get("status", {}).get("phase") not in {"Succeeded", "Failed"} for pod in pods):
             raise SystemExit(f"Wait for Timeweb application and migration pods in {namespace} to terminate.")
         config = get(project, "projectconfig.kargo.akuity.io", project)
         policies = config["spec"]["promotionPolicies"]
-        if not any(p["stageSelector"].get("name") == "development" and not p.get("autoPromotionEnabled")
+        if not any(p["stageSelector"].get("name") == environment and not p.get("autoPromotionEnabled")
                    for p in policies):
-            raise SystemExit(f"Disable Timeweb development auto-promotion for {project}.")
+            raise SystemExit(f"Disable Timeweb {environment} auto-promotion for {project}.")
         for promotion in get(project, "promotions.kargo.akuity.io")["items"]:
-            if (promotion["spec"].get("stage") == "development"
+            if (promotion["spec"].get("stage") == environment
                     and promotion.get("status", {}).get("phase") not in {"Succeeded", "Aborted", "Failed", "Errored"}):
-                raise SystemExit(f"Wait for the Timeweb development promotion in {project}.")
+                raise SystemExit(f"Wait for the Timeweb {environment} promotion in {project}.")
 
 
-def verify_development_configuration(operator):
-    for namespace, (app, database, _, _) in DEVELOPMENT.items():
-        path = f"applications/{app}/contabo-development"
+def verify_application_configuration(operator, environment):
+    for app, database, project in APPLICATIONS:
+        namespace = f"{project}-{environment}"
+        database = f"{database}_{DATABASE_SUFFIX[environment]}"
+        path = f"applications/{app}/contabo-{environment}"
         settings = json.loads(operator("kv", "get", "-format=json", f"secret/{path}"))["data"]["data"]
         connection = settings.get("ConnectionStrings__PostgreSqlConnectionString", "")
         host = r"postgres-rw\.postgresql\.svc(?:\.cluster\.local)?"
@@ -239,24 +243,25 @@ def verify_development_configuration(operator):
                 raise SystemExit("Check the Tactical Heroes RustFS and OAuth settings.")
 
 
-def configure_development_valkey(operator):
-    namespace = "tactical-heroes-development"
+def configure_application_valkey(operator, environment):
+    namespace = f"tactical-heroes-{environment}"
     encoded = kubectl("-n", "valkey", "get", "secret", "valkey-credentials", "-o",
                       f"jsonpath={{.data.{namespace}}}")
     password = base64.b64decode(encoded, validate=True).decode()
     if not re.fullmatch(r"[a-f0-9]{64}", password):
-        raise SystemExit("Wait for the development Valkey ACL credentials.")
-    publish_ca((namespace,), source="valkey", secret="valkey-tls", name="valkey-trust")
-    operator("kv", "put", f"secret/{DEVELOPMENT_VALKEY}", "-", body={"password": password})
+        raise SystemExit(f"Wait for the {environment} Valkey ACL credentials.")
+    publish_ca((namespace,), source="valkey", secret="valkey-cluster-tls", name="valkey-trust")
+    operator("kv", "put", f"secret/applications/tactical-heroes-api/contabo-{environment}-valkey", "-",
+             body={"password": password})
 
 
-def configure_development(write):
+def configure_applications(write, environment):
     paths = {
-        namespace: (f"applications/{app}/contabo-development", f"applications/{app}/registry")
-        for namespace, (app, _, _, _) in DEVELOPMENT.items()
+        f"{project}-{environment}": (f"applications/{app}/contabo-{environment}", f"applications/{app}/registry")
+        for app, _, project in APPLICATIONS
     }
-    paths[DEVELOPMENT_KARGO] = ("core-platform/github", *(keys[1] for keys in paths.values()))
-    paths["tactical-heroes-development"] += (DEVELOPMENT_VALKEY,)
+    paths[f"{environment}-applications"] = ("core-platform/github", *(keys[1] for keys in paths.values()))
+    paths[f"tactical-heroes-{environment}"] += (f"applications/tactical-heroes-api/contabo-{environment}-valkey",)
     for namespace, keys in paths.items():
         role = "contabo-" + namespace
         write(f"sys/policies/acl/{role}", {
@@ -271,7 +276,7 @@ def configure_development(write):
 
 
 def check_roles(roles):
-    allowed = {"contabo-observability", SONAR_REPOSITORIES, *GATEWAY_ROLES, *DEVELOPMENT_ROLES}
+    allowed = {"contabo-observability", SONAR_REPOSITORIES, *GATEWAY_ROLES, *APPLICATION_ROLES}
     if "contabo-observability" not in roles or set(roles) - allowed:
         raise SystemExit("Review restored Kubernetes auth roles before granting TokenReview.")
 
@@ -294,15 +299,18 @@ if __name__ == "__main__":
     migration.add_argument("--telegram-from-timeweb", metavar="CONTEXT")
     migration.add_argument("--sonar-repositories", action="store_true")
     migration.add_argument("--development-from-timeweb", metavar="CONTEXT")
+    migration.add_argument("--production-from-timeweb", metavar="CONTEXT")
     args = parser.parse_args()
+    application_timeweb = args.production_from_timeweb or args.development_from_timeweb
+    environment = "production" if args.production_from_timeweb else "development"
     if args.telegram_from_timeweb:
         verify_timeweb_stopped(args.telegram_from_timeweb)
         verify_gateway_database()
         publish_ca(("observability", GATEWAY))
     elif args.sonar_repositories:
         publish_ca(("wireguard-portal",))
-    elif args.development_from_timeweb:
-        verify_development_timeweb(args.development_from_timeweb)
+    elif application_timeweb:
+        verify_application_stop(application_timeweb, environment)
         kubectl("get", "node", "panixida-k0s-a")
     else:
         publish_ca()
@@ -326,14 +334,15 @@ if __name__ == "__main__":
     elif args.sonar_repositories:
         configure_sonar_repositories(write)
         print("SonarQube repository sync access configured.")
-    elif args.development_from_timeweb:
+    elif application_timeweb:
         check_roles(json.loads(operator("list", "-format=json", "auth/kubernetes/role")))
-        verify_development_configuration(operator)
-        verify_development_timeweb(args.development_from_timeweb)
-        publish_ca((*DEVELOPMENT, DEVELOPMENT_KARGO))
-        configure_development_valkey(operator)
-        configure_development(write)
-        print("Development application and Kargo access configured.")
+        verify_application_configuration(operator, environment)
+        verify_application_stop(application_timeweb, environment)
+        namespaces = tuple(f"{project}-{environment}" for _, _, project in APPLICATIONS)
+        publish_ca((*namespaces, f"{environment}-applications"))
+        configure_application_valkey(operator, environment)
+        configure_applications(write, environment)
+        print(f"{environment.capitalize()} application and Kargo access configured.")
     else:
         configure_auth(write, secret)
         enable_token_review(json.loads(operator("list", "-format=json", "auth/kubernetes/role")))

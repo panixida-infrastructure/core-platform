@@ -1,0 +1,72 @@
+apiVersion: valkey.io/v1beta1
+kind: ValkeyCluster
+metadata:
+  name: cluster
+  namespace: valkey
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  image: valkey/valkey:9.2.2
+  workloadType: StatefulSet
+  shards: 3
+  replicasPerShard: 1
+  scheduling:
+    node:
+      spread:
+        shard:
+          mode: Required
+        primaries:
+          mode: Required
+        pods:
+          mode: Preferred
+  persistence:
+    size: 2Gi
+    storageClassName: longhorn-local
+    reclaimPolicy: Retain
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  config:
+    maxmemory: 256mb
+    maxmemory-policy: noeviction
+    appendonly: "yes"
+    tls-auto-reload-interval: "3600"
+  networking:
+    discovery:
+      preferredEndpointType: Hostname
+    tls:
+      certificates:
+        server:
+          secretName: valkey-cluster-tls
+      clientAuth:
+        mode: Disabled
+  exporter:
+    enabled: true
+    image: oliver006/redis_exporter:v1.101.1
+    resources:
+      requests:
+        cpu: 10m
+        memory: 16Mi
+      limits:
+        memory: 64Mi
+  acl:
+    users:
+      - name: tactical-heroes-development
+        password:
+          secret:
+            name: valkey-credentials
+        commands: &signalrCommands
+          allow: ["@connection", "@pubsub", info, role, "cluster|nodes"]
+        channels:
+          patterns: ["tactical-heroes:development*"]
+      - name: tactical-heroes-production
+        password:
+          secret:
+            name: valkey-credentials
+        commands: *signalrCommands
+        channels:
+          patterns: ["tactical-heroes:production*"]

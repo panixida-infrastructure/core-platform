@@ -8,7 +8,7 @@ metadata:
     argocd.argoproj.io/sync-wave: "-5"
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
   labels:
-    {{- if eq . "development-applications" }}
+    {{- if eq . (printf "%s-applications" $.Values.environment) }}
     kargo.akuity.io/project: "true"
     {{- else }}
     observability.panixida.ru/otlp: enabled

@@ -25,6 +25,18 @@ spec:
       cm:
         url: https://argocd.contabo.panixida.ru
         admin.enabled: "true"
+        resource.customizations.health.valkey.io_ValkeyCluster: |
+          local health = {status = "Progressing", message = "Waiting for Valkey Cluster"}
+          for _, condition in ipairs(obj.status and obj.status.conditions or {}) do
+            if condition.type == "Ready" and condition.observedGeneration == obj.metadata.generation then
+              health.message = condition.message
+              if condition.status == "True" then
+                health.status = "Healthy"
+              end
+              return health
+            end
+          end
+          return health
         oidc.config: |
           name: Keycloak
           issuer: https://identity.contabo.panixida.ru/realms/panixida

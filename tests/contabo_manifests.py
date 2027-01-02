@@ -106,10 +106,10 @@ def checkout_source(repo, branch, path, stack):
 def values_checkout(source, stack):
     repo, branch = source["repoURL"], source["targetRevision"]
     platform = re.fullmatch(r"https://github\.com/panixida-infrastructure/[a-z0-9-]+\.git", repo) and branch == "main"
-    development = re.fullmatch(
+    application = re.fullmatch(
         r"https://github\.com/(tactical-heroes/(api|admin)|panixida-templates/dotnet-backend-template)\.git", repo
-    ) and branch == "development"
-    if not (platform or development) or source.keys() != {"repoURL", "targetRevision", "ref"}:
+    ) and branch in {"main", "development"}
+    if not (platform or application) or source.keys() != {"repoURL", "targetRevision", "ref"}:
         raise ValueError("Unsupported external Helm values source")
     return checkout_source(repo, branch, "deploy/helm", stack)
 
