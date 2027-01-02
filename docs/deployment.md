@@ -541,7 +541,6 @@ grafana.panixida.ru
 argocd.panixida.ru
 k8s.panixida.ru
 kargo.panixida.ru
-sonar.panixida.ru
 api.dotnet-template.panixida.ru
 dev.api.dotnet-template.panixida.ru
 api.tactical-heroes.panixida.ru
@@ -578,19 +577,3 @@ The filelog collector joins SonarQube stack traces, indented .NET console output
 Recognised Squid startup/cache maintenance messages and successful Keycloak configuration CLI messages are classified as INFO. Squid WARNING/ERROR/FATAL prefixes, including child-process prefixes such as `pinger` and `kid1`, retain those levels; socket-open/receive failures are ERROR. An Envoy access record with status 0 and `filter_chain_not_found` is classified as WARN; native library-load failures from migrators are ERROR. Unknown formats remain unspecified. These rules apply to newly collected records; existing VictoriaLogs records are not rewritten. Run `tests/verify_log_levels.py` against Helm-rendered manifests to verify classification and multiline isolation with the configured Collector image.
 
 Both collector log pipelines add a UUID in the OpenTelemetry `log.record.uid` attribute when it is missing or empty, before batching and export. An ID supplied by the producer is preserved. This also covers managed control-plane logs forwarded from the Timeweb API through the OTLP collector. VictoriaLogs stores the ID as an ordinary searchable field; it is not a stream label. The stream labels remain `service.name`, `deployment.environment.name`, and `platform.name`, supporting source queries and efficient storage. VictoriaLogs retention remains 14 days. IDs apply to newly collected records; older records and direct VictoriaLogs inserts that bypass the collectors do not receive them. Export retries keep the assigned ID, but rereading a source record without a producer ID can generate a new one; this is not an exactly-once ingestion guarantee.
-
-SonarQube uses managed PostgreSQL for application data. Keycloak SSO for SonarQube uses SAML because SonarQube Community Build supports SAML with Keycloak rather than native OIDC.
-
-### SonarQube updates
-
-The workload chart pins Community Build `26.9.0.129388`. Updating from `26.5.0.122743` is direct under the [same-year update policy](https://docs.sonarsource.com/sonarqube-community-build/server-update-and-maintenance/update/determine-path). Managed PostgreSQL 18 meets the target requirements. The [release notes](https://docs.sonarsource.com/sonarqube-community-build/server-update-and-maintenance/release-notes#upgrade-notes) describe the Elasticsearch 9 index rebuild and the Java 21 minimum for scanners without JRE auto-provisioning.
-
-Complete preparation before merging an image update to `main`:
-
-1. Schedule downtime and finish running analyses. Argo CD automatically syncs `main`, and the SonarQube deployment uses `Recreate`.
-2. Check installed plugins, scanner compatibility, free database/PVC space, and take a fresh database backup with a verified restore procedure. Rehearse the update against an isolated database copy.
-3. Merge the reviewed image change after validation passes. Keep the existing database connection and PVC.
-4. If database migration is requested, open `https://sonar.panixida.ru/setup` and complete it. Wait for indexing and verify `/api/system/status` reports the target version with `status: UP`; HTTP 200 alone is insufficient.
-5. Verify SAML sign-in, existing projects, and a CI analysis with a successful Quality Gate. Review changed findings from the updated analyzers.
-
-If rollback is necessary after a database migration, stop SonarQube and restore the pre-update database backup with the previous image, following the [update procedure](https://docs.sonarsource.com/sonarqube-community-build/server-update-and-maintenance/update/update). Reverting only the image does not undo the database migration.

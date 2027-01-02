@@ -319,7 +319,7 @@ is_excluded_database() {
   local name="$1"
   local excluded
 
-  for excluded in $target_excluded_databases; do
+  for excluded in sonar $target_excluded_databases; do
     if [ "$name" = "$excluded" ]; then
       return 0
     fi
@@ -422,14 +422,11 @@ openbao_token="$(openbao_login)"
 
 identity_secret="$(bao_read "$openbao_token" core-platform/identity)"
 observability_secret="$(bao_read "$openbao_token" core-platform/observability)"
-sonarqube_secret="$(bao_read "$openbao_token" core-platform/sonarqube)"
 openbao_secret="$(bao_read_optional "$openbao_token" core-platform/openbao)"
 applications_secret="$(bao_read_optional "$openbao_token" core-platform/applications)"
 
 keycloak_user="$(jq -r '.KEYCLOAK_DB_USERNAME' <<<"$identity_secret")"
 keycloak_password="$(jq -r '.KEYCLOAK_DB_PASSWORD' <<<"$identity_secret")"
-sonar_user="$(jq -r '.SONAR_DB_USERNAME' <<<"$sonarqube_secret")"
-sonar_password="$(jq -r '.SONAR_DB_PASSWORD' <<<"$sonarqube_secret")"
 grafana_user="$(jq -r '.GRAFANA_DB_USERNAME // "grafana_user"' <<<"$observability_secret")"
 grafana_password="$(secret_or_generate "$(jq -r '.GRAFANA_DB_PASSWORD // empty' <<<"$observability_secret")")"
 openbao_user="$(jq -r '.OPENBAO_DB_USERNAME // "openbao_user"' <<<"$openbao_secret")"
@@ -452,7 +449,7 @@ tactical_heroes_dev_client_secret="$(secret_or_generate "$(jq -r '.TACTICAL_HERO
 tactical_heroes_prod_client_secret="$(secret_or_generate "$(jq -r '.TACTICAL_HEROES_PROD_CLIENT_SECRET // empty' <<<"$applications_secret")")"
 tactical_heroes_smtp_password="$(secret_or_generate "$(jq -r '.TACTICAL_HEROES_SMTP_PASSWORD // empty' <<<"$applications_secret")")"
 
-for name in keycloak_user keycloak_password sonar_user sonar_password grafana_user grafana_password openbao_user openbao_password dotnet_template_dev_user dotnet_template_dev_password dotnet_template_prod_user dotnet_template_prod_password tactical_heroes_dev_user tactical_heroes_dev_password tactical_heroes_prod_user tactical_heroes_prod_password telegram_alert_gateway_user telegram_alert_gateway_password telegram_alert_gateway_webhook_token telegram_bot_token victoria_logs_username victoria_logs_password tactical_heroes_dev_client_secret tactical_heroes_prod_client_secret tactical_heroes_smtp_password; do
+for name in keycloak_user keycloak_password grafana_user grafana_password openbao_user openbao_password dotnet_template_dev_user dotnet_template_dev_password dotnet_template_prod_user dotnet_template_prod_password tactical_heroes_dev_user tactical_heroes_dev_password tactical_heroes_prod_user tactical_heroes_prod_password telegram_alert_gateway_user telegram_alert_gateway_password telegram_alert_gateway_webhook_token telegram_bot_token victoria_logs_username victoria_logs_password tactical_heroes_dev_client_secret tactical_heroes_prod_client_secret tactical_heroes_smtp_password; do
   if [ -z "${!name:-}" ] || [ "${!name}" = "null" ]; then
     echo "::error::${name} is empty"
     exit 1
@@ -491,9 +488,6 @@ declare -A target_privileges
 target_users[keycloak]="$keycloak_user"
 target_passwords[keycloak]="$keycloak_password"
 target_privileges[keycloak]="$common_privileges"
-target_users[sonar]="$sonar_user"
-target_passwords[sonar]="$sonar_password"
-target_privileges[sonar]="$common_privileges"
 target_users[grafana]="$grafana_user"
 target_passwords[grafana]="$grafana_password"
 target_privileges[grafana]="$common_privileges"
@@ -587,11 +581,6 @@ identity_secret="$(jq \
   --arg port "$target_port" \
   '. + {KEYCLOAK_DB_HOST: $host, KEYCLOAK_DB_PORT: $port, KEYCLOAK_DB_NAME: "keycloak"}' \
   <<<"$identity_secret")"
-sonarqube_secret="$(jq \
-  --arg host "$target_host" \
-  --arg port "$target_port" \
-  '. + {SONAR_DB_HOST: $host, SONAR_DB_PORT: $port, SONAR_DB_NAME: "sonar"}' \
-  <<<"$sonarqube_secret")"
 observability_secret="$(jq \
   --arg host "$target_host" \
   --arg port "$target_port" \
@@ -797,7 +786,6 @@ tactical_heroes_prod_app_secret="$(jq -n \
   }')"
 
 bao_write "$openbao_token" core-platform/identity "$identity_secret"
-bao_write "$openbao_token" core-platform/sonarqube "$sonarqube_secret"
 bao_write "$openbao_token" core-platform/observability "$observability_secret"
 bao_write "$openbao_token" core-platform/openbao "$openbao_secret"
 bao_write "$openbao_token" core-platform/applications "$applications_secret"

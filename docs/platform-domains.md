@@ -14,7 +14,6 @@ argocd.contabo.panixida.ru     Argo CD (Contabo VPN)
 k8s.panixida.ru                Headlamp (Timeweb)
 k8s.contabo.panixida.ru        Headlamp (Contabo VPN)
 kargo.panixida.ru              Kargo
-sonar.panixida.ru              SonarQube
 ```
 
 Application endpoints:

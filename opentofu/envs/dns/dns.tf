@@ -10,7 +10,6 @@ locals {
     argocd                    = "argocd"
     k8s                       = "k8s"
     kargo                     = "kargo"
-    sonar                     = "sonar"
     dotnet_template_api       = "api.dotnet-template"
     dotnet_template_api_dev   = "dev.api.dotnet-template"
     tactical_heroes_api       = "api.tactical-heroes"
