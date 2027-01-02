@@ -222,8 +222,14 @@ for entry in "${repository_entries[@]}"; do
     exit 1
   fi
 
-  repository_id="$(jq -er '.id | numbers' <<<"$github_repository")"
-  GH_TOKEN="$installation_token" python3 -Bu /work/reconcile-wireguard.py "$repository" "$repository_id"
+  use_wireguard="$(jq -r '.useWireGuard != false' <<<"$entry")"
+  if [[ "$use_wireguard" == true ]]; then
+    : "${PORTAL_TOKEN:?WireGuard Portal API token is required}"
+    : "${READER_SECRET:?WireGuard Keycloak reader secret is required}"
+    : "${GROUP_ID:?WireGuard access group ID is required}"
+    repository_id="$(jq -er '.id | numbers' <<<"$github_repository")"
+    GH_TOKEN="$installation_token" python3 -Bu /work/reconcile-wireguard.py "$repository" "$repository_id"
+  fi
 
   if [[ -z "${configured_organizations[$repository_owner]+x}" ]]; then
     GH_TOKEN="$installation_token" gh variable set SONAR_HOST_URL \
