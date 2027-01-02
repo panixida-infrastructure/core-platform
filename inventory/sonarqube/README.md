@@ -9,7 +9,7 @@ Each entry contains:
 - `projectKey`: stable SonarQube project key;
 - `projectName`: display name in SonarQube;
 - `newCode`: `NUMBER_OF_DAYS` (30 days for services) or `PREVIOUS_VERSION`
-  (the version cycle from `version.json` for NuGet libraries and their template);
+  (the version cycle from `version.json` for NuGet libraries and their template).
 - `useWireGuard`: optional boolean that enables provisioning the repository's
   `WIREGUARD_CONFIG`. Omitting the field defaults to `true`.
 
@@ -21,7 +21,7 @@ The reconciliation workflow:
 4. creates a project analysis token when required;
 5. writes `SONAR_TOKEN` and `SONAR_PROJECT_KEY` to the repository;
 6. publishes a separate `WIREGUARD_CONFIG` for repositories with WireGuard
-   enabled, using a peer owned by the existing `/vpn-ci` account;
+   enabled, using a peer owned by the existing `/vpn-ci` account.
 7. writes `SONAR_HOST_URL` once per GitHub organization with visibility for all
    repositories and removes obsolete repository-level copies.
 8. reconciles the project's new-code policy and removes branch overrides so
