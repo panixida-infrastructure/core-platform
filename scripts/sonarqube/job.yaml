@@ -45,13 +45,13 @@ spec:
               value: wireguard-portal.wireguard-portal.svc:8888
             - name: PORTAL_TOKEN
               valueFrom:
-                secretKeyRef: {name: wireguard-credentials, key: api-token}
+                secretKeyRef: {name: wireguard-credentials, key: api-token, optional: true}
             - name: READER_SECRET
               valueFrom:
-                secretKeyRef: {name: wireguard-keycloak, key: reader}
+                secretKeyRef: {name: wireguard-keycloak, key: reader, optional: true}
             - name: GROUP_ID
               valueFrom:
-                secretKeyRef: {name: wireguard-keycloak, key: group-id}
+                secretKeyRef: {name: wireguard-keycloak, key: group-id, optional: true}
           resources:
             requests: {cpu: 50m, memory: 64Mi}
             limits: {memory: 256Mi}

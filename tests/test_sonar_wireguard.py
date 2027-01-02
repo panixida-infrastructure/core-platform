@@ -1,8 +1,11 @@
 import contextlib
 import importlib.util
 import io
+import json
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -21,6 +24,51 @@ class WireGuardReconciliationTests(unittest.TestCase):
     marker = "sonarqube-repository:12345"
     timestamp = "2026-12-27T12:00:00Z"
     server_key = "S" * 43 + "="
+
+    def test_inventory_requires_a_boolean_wireguard_option_when_present(self):
+        entry = {
+            "repository": self.repository,
+            "projectKey": "example-api",
+            "projectName": "API",
+            "newCode": "PREVIOUS_VERSION",
+        }
+        validator = ROOT / "scripts/sonarqube/validate-repositories.sh"
+        cases = [(True, True), (False, True), ("false", False), (None, False)]
+        with tempfile.TemporaryDirectory() as directory:
+            inventory = Path(directory) / "repositories.json"
+            for value, valid in cases:
+                with self.subTest(value=value):
+                    inventory.write_text(json.dumps({"repositories": [entry | {"useWireGuard": value}]}))
+                    result = subprocess.run(["bash", str(validator), str(inventory)], capture_output=True,
+                                            text=True, timeout=10)
+                    self.assertEqual(result.returncode == 0, valid, result.stdout + result.stderr)
+
+    def test_repository_sync_respects_wireguard_opt_out(self):
+        script = (ROOT / "scripts/sonarqube/reconcile-repositories.sh").read_text()
+        start = script.index("  use_wireguard=")
+        end = script.index('\n  if [[ -z "${configured_organizations', start)
+        program = """set -euo pipefail
+entry="$1"
+repository=example/api
+installation_token=test
+github_repository='{"id":12345}'
+python3() { printf '%s\\n' "$@"; }
+if [[ "$2" == enabled ]]; then
+  PORTAL_TOKEN=test
+  READER_SECRET=test
+  GROUP_ID=test
+else
+  unset PORTAL_TOKEN READER_SECRET GROUP_ID
+fi
+""" + script[start:end]
+        cases = [({}, True), ({"useWireGuard": True}, True), ({"useWireGuard": False}, False)]
+        for fields, enabled in cases:
+            with self.subTest(fields=fields):
+                result = subprocess.run(["bash", "-c", program, "test", json.dumps(fields),
+                                         "enabled" if enabled else "disabled"],
+                                        capture_output=True, text=True, timeout=10, check=True)
+                args = ["-Bu", "/work/reconcile-wireguard.py", self.repository, "12345"]
+                self.assertEqual(result.stdout.splitlines(), args if enabled else [])
 
     def peer(self, **changes):
         return {

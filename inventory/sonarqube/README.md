@@ -9,7 +9,9 @@ Each entry contains:
 - `projectKey`: stable SonarQube project key;
 - `projectName`: display name in SonarQube;
 - `newCode`: `NUMBER_OF_DAYS` (30 days for services) or `PREVIOUS_VERSION`
-  (the version cycle from `version.json` for NuGet libraries and their template).
+  (the version cycle from `version.json` for NuGet libraries and their template);
+- `useWireGuard`: optional boolean that enables provisioning the repository's
+  `WIREGUARD_CONFIG`. Omitting the field defaults to `true`.
 
 The reconciliation workflow:
 
@@ -18,8 +20,8 @@ The reconciliation workflow:
 3. assigns the `Sonar way` quality gate;
 4. creates a project analysis token when required;
 5. writes `SONAR_TOKEN` and `SONAR_PROJECT_KEY` to the repository;
-6. publishes a separate `WIREGUARD_CONFIG` to each repository using a peer owned
-   by the existing `/vpn-ci` account;
+6. publishes a separate `WIREGUARD_CONFIG` for repositories with WireGuard
+   enabled, using a peer owned by the existing `/vpn-ci` account;
 7. writes `SONAR_HOST_URL` once per GitHub organization with visibility for all
    repositories and removes obsolete repository-level copies.
 8. reconciles the project's new-code policy and removes branch overrides so
@@ -56,8 +58,12 @@ available there. Start with a single repository using the workflow's
 The Portal associates each managed peer with the GitHub repository ID. A
 repeat sync keeps the same peer and secret. If the repository secret is
 missing, the Job can publish the existing managed peer again. For a secret
-with no matching record, the workflow warns and preserves the secret. Existing
-organization profiles stay in place during the migration.
+with no matching record, the workflow warns and preserves the secret.
+
+Set `useWireGuard: false` for a repository whose CI runner can already reach
+the configured SonarQube URL. Use `use-wireguard: false` in the caller's
+Sonar analysis job as well. Revoking an already issued profile is a separate
+operation.
 
 Existing analysis tokens are retained. Use the workflow's `rotate_tokens`
 input only when token rotation is required. Consumer workflow changes are made
