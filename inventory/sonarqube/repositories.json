@@ -4,97 +4,113 @@
       "repository": "panixida-dotnet-core/analyzers",
       "projectKey": "panixida-dotnet-core-analyzers",
       "projectName": "PANiXiDA Core Analyzers",
-      "newCode": "PREVIOUS_VERSION"
+      "newCode": "PREVIOUS_VERSION",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-dotnet-core/api-documentation",
       "projectKey": "panixida-dotnet-core-api-documentation",
       "projectName": "PANiXiDA Core API Documentation",
-      "newCode": "PREVIOUS_VERSION"
+      "newCode": "PREVIOUS_VERSION",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-dotnet-core/application",
       "projectKey": "panixida-dotnet-core-application",
       "projectName": "PANiXiDA Core Application",
-      "newCode": "PREVIOUS_VERSION"
+      "newCode": "PREVIOUS_VERSION",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-dotnet-core/architecture-tests",
       "projectKey": "panixida-dotnet-core-architecture-tests",
       "projectName": "PANiXiDA Core Architecture Tests",
-      "newCode": "PREVIOUS_VERSION"
+      "newCode": "PREVIOUS_VERSION",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-dotnet-core/backend-code-generator",
       "projectKey": "panixida-dotnet-core-backend-code-generator",
       "projectName": "PANiXiDA Core Backend Code Generator",
-      "newCode": "PREVIOUS_VERSION"
+      "newCode": "PREVIOUS_VERSION",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-dotnet-core/domain",
       "projectKey": "panixida-dotnet-core-domain",
       "projectName": "PANiXiDA Core Domain",
-      "newCode": "PREVIOUS_VERSION"
+      "newCode": "PREVIOUS_VERSION",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-dotnet-core/ef-migrator",
       "projectKey": "panixida-dotnet-core-ef-migrator",
       "projectName": "PANiXiDA Core EF Migrator",
-      "newCode": "PREVIOUS_VERSION"
+      "newCode": "PREVIOUS_VERSION",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-dotnet-core/infrastructure-messaging-wolverine",
       "projectKey": "panixida-dotnet-core-infrastructure-messaging-wolverine",
       "projectName": "PANiXiDA Core Infrastructure Messaging Wolverine",
-      "newCode": "PREVIOUS_VERSION"
+      "newCode": "PREVIOUS_VERSION",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-dotnet-core/infrastructure-persistence-ef",
       "projectKey": "panixida-dotnet-core-infrastructure-persistence-ef",
       "projectName": "PANiXiDA Core Infrastructure Persistence EF",
-      "newCode": "PREVIOUS_VERSION"
+      "newCode": "PREVIOUS_VERSION",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-dotnet-core/infrastructure-storage-s3",
       "projectKey": "panixida-dotnet-core-infrastructure-storage-s3",
       "projectName": "PANiXiDA Core Infrastructure Storage S3",
-      "newCode": "PREVIOUS_VERSION"
+      "newCode": "PREVIOUS_VERSION",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-dotnet-core/observability",
       "projectKey": "panixida-dotnet-core-observability",
       "projectName": "PANiXiDA Core Observability",
-      "newCode": "PREVIOUS_VERSION"
+      "newCode": "PREVIOUS_VERSION",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-dotnet-core/presentation-http",
       "projectKey": "panixida-dotnet-core-presentation-http",
       "projectName": "PANiXiDA Core Presentation HTTP",
-      "newCode": "PREVIOUS_VERSION"
+      "newCode": "PREVIOUS_VERSION",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-dotnet-core/presentation-signalr",
       "projectKey": "panixida-dotnet-core-presentation-signalr",
       "projectName": "PANiXiDA Core Presentation SignalR",
-      "newCode": "PREVIOUS_VERSION"
+      "newCode": "PREVIOUS_VERSION",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-dotnet-core/presentation-scalar",
       "projectKey": "panixida-dotnet-core-presentation-scalar",
       "projectName": "PANiXiDA Core Presentation Scalar",
-      "newCode": "PREVIOUS_VERSION"
+      "newCode": "PREVIOUS_VERSION",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-dotnet-core/result-pattern",
       "projectKey": "panixida-dotnet-core-result-pattern",
       "projectName": "PANiXiDA Core Result Pattern",
-      "newCode": "PREVIOUS_VERSION"
+      "newCode": "PREVIOUS_VERSION",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-dotnet-core/specification-pattern",
       "projectKey": "panixida-dotnet-core-specification-pattern",
       "projectName": "PANiXiDA Core Specification Pattern",
-      "newCode": "PREVIOUS_VERSION"
+      "newCode": "PREVIOUS_VERSION",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-infrastructure/telegram-alert-gateway",
@@ -106,25 +122,29 @@
       "repository": "panixida-templates/dotnet-backend-template",
       "projectKey": "panixida-templates-dotnet-backend-template",
       "projectName": "PANiXiDA .NET Backend Template",
-      "newCode": "NUMBER_OF_DAYS"
+      "newCode": "NUMBER_OF_DAYS",
+      "useWireGuard": true
     },
     {
       "repository": "panixida-templates/nuget-package-template",
       "projectKey": "panixida-templates-nuget-package-template",
       "projectName": "PANiXiDA NuGet Package Template",
-      "newCode": "PREVIOUS_VERSION"
+      "newCode": "PREVIOUS_VERSION",
+      "useWireGuard": true
     },
     {
       "repository": "tactical-heroes/admin",
       "projectKey": "tactical-heroes-admin",
       "projectName": "Tactical Heroes Admin",
-      "newCode": "NUMBER_OF_DAYS"
+      "newCode": "NUMBER_OF_DAYS",
+      "useWireGuard": true
     },
     {
       "repository": "tactical-heroes/api",
       "projectKey": "tactical-heroes-api",
       "projectName": "Tactical Heroes API",
-      "newCode": "NUMBER_OF_DAYS"
+      "newCode": "NUMBER_OF_DAYS",
+      "useWireGuard": true
     }
   ]
 }

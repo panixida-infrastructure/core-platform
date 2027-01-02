@@ -11,7 +11,8 @@ Each entry contains:
 - `newCode`: `NUMBER_OF_DAYS` (30 days for services) or `PREVIOUS_VERSION`
   (the version cycle from `version.json` for NuGet libraries and their template).
 - `useWireGuard`: optional boolean that enables provisioning the repository's
-  `WIREGUARD_CONFIG`. Omitting the field defaults to `true`.
+  `WIREGUARD_CONFIG`. Set it to `true` to issue a profile. The default is
+  `false`.
 
 The reconciliation workflow:
 
@@ -43,9 +44,9 @@ establishes the first real version; verify its resulting period in SonarQube.
 Accepted issues stay in the overall backlog when they age out of the new-code
 period. The policy changes which code contributes to the new-code Quality Gate.
 
-Changes to `repositories.json` are reconciled automatically after they reach
-`main`. Manual dispatch remains available for a single-repository sync or token
-rotation.
+Pushes to `main` reconcile added or updated entries in `repositories.json`.
+Manual dispatch can reconcile a single repository or the full inventory and
+can rotate analysis tokens.
 
 The workflow starts a short-lived Job in Contabo through the existing SSH
 access. With the Contabo Kubernetes context, run
@@ -60,8 +61,9 @@ repeat sync keeps the same peer and secret. If the repository secret is
 missing, the Job can publish the existing managed peer again. For a secret
 with no matching record, the workflow warns and preserves the secret.
 
-Set `useWireGuard: false` for a repository whose CI runner can already reach
-the configured SonarQube URL. Use `use-wireguard: false` in the caller's
+For a repository whose CI runner can already reach the configured SonarQube
+URL, omit `useWireGuard` or set it to `false`. Use `use-wireguard: false`
+in the caller's
 Sonar analysis job as well. Revoking an already issued profile is a separate
 operation.
 

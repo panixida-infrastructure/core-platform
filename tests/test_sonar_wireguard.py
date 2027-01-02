@@ -43,7 +43,7 @@ class WireGuardReconciliationTests(unittest.TestCase):
                                             text=True, timeout=10)
                     self.assertEqual(result.returncode == 0, valid, result.stdout + result.stderr)
 
-    def test_repository_sync_respects_wireguard_opt_out(self):
+    def test_repository_sync_requires_explicit_wireguard_opt_in(self):
         script = (ROOT / "scripts/sonarqube/reconcile-repositories.sh").read_text()
         start = script.index("  use_wireguard=")
         end = script.index('\n  if [[ -z "${configured_organizations', start)
@@ -61,7 +61,7 @@ else
   unset PORTAL_TOKEN READER_SECRET GROUP_ID
 fi
 """ + script[start:end]
-        cases = [({}, True), ({"useWireGuard": True}, True), ({"useWireGuard": False}, False)]
+        cases = [({}, False), ({"useWireGuard": True}, True), ({"useWireGuard": False}, False)]
         for fields, enabled in cases:
             with self.subTest(fields=fields):
                 result = subprocess.run(["bash", "-c", program, "test", json.dumps(fields),
@@ -69,6 +69,31 @@ fi
                                         capture_output=True, text=True, timeout=10, check=True)
                 args = ["-Bu", "/work/reconcile-wireguard.py", self.repository, "12345"]
                 self.assertEqual(result.stdout.splitlines(), args if enabled else [])
+
+    def test_push_sync_includes_only_added_or_changed_repositories(self):
+        runner = (ROOT / "scripts/sonarqube/run-contabo-sync.sh").read_text()
+        start = runner.index('if [[ -n "${PREVIOUS_REVISION:-}"')
+        end = runner.index('\npython3 -B scripts/kubernetes/inventory.py', start)
+        program = """set -euo pipefail
+inventory_file="$1"
+NODE_SSH_DIR="$2"
+previous_file="$3"
+PREVIOUS_REVISION=previous
+git() { cat "$previous_file"; }
+""" + runner[start:end] + '\ncat "$inventory_file"\n'
+        direct = {"repository": "example/direct"}
+        updated = {"repository": self.repository, "useWireGuard": True}
+        added = {"repository": "example/new", "useWireGuard": True}
+        previous = {"repositories": [direct, {"repository": self.repository}, {"repository": "example/old"}]}
+        current = {"repositories": [direct, updated, added]}
+        with tempfile.TemporaryDirectory() as directory:
+            old_file = Path(directory) / "previous.json"
+            inventory = Path(directory) / "inventory.json"
+            old_file.write_text(json.dumps(previous))
+            inventory.write_text(json.dumps(current))
+            result = subprocess.run(["bash", "-c", program, "test", str(inventory), directory, str(old_file)],
+                                    capture_output=True, text=True, timeout=10, check=True)
+        self.assertEqual(json.loads(result.stdout), {"repositories": [updated, added]})
 
     def peer(self, **changes):
         return {
