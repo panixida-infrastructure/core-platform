@@ -71,7 +71,7 @@ spec:
               valueFrom:
                 secretKeyRef: {name: wireguard-credentials, key: csrf}
           resources:
-            requests: {cpu: 50m, memory: 64Mi}
+            requests: {cpu: 250m, memory: 64Mi}
             limits: {memory: 256Mi}
           readinessProbe:
             httpGet: {path: /api/v0/auth/providers, port: http}
@@ -82,6 +82,9 @@ spec:
         - name: reconcile
           image: python:3.14.8-alpine@sha256:f6a589d43c42b9e7f7dc67a12d37132491f362859a5d750607710cc56da3bc72
           command: [python, -IBu, /app/config/reconcile.py]
+          ports:
+            - name: metrics
+              containerPort: 9090
           securityContext: &restricted
             runAsNonRoot: true
             runAsUser: 65532

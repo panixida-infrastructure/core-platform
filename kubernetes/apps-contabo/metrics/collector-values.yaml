@@ -191,6 +191,10 @@ alternateConfig:
               password_file: /etc/otel/traces-scrape/password
             static_configs:
               - targets: [victoriatraces.observability.svc.cluster.local:10428]
+          - job_name: wireguard-reconcile
+            scrape_interval: 15s
+            static_configs:
+              - targets: [wireguard-reconcile-metrics.wireguard-portal.svc.cluster.local:9090]
           - job_name: gateway-probes
             static_configs:
               - targets: [gateway-probes.observability.svc:9090]
