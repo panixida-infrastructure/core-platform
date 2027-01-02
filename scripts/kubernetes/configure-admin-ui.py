@@ -53,6 +53,29 @@ def ensure_client(api, desired):
             raise SystemExit(f"Review Keycloak client {name} mapper {expected['name']}.")
 
 
+def ensure_group(api, name, owner):
+    query = f"groups?search={name}&exact=true"
+    groups = api(query)
+    if not groups:
+        api("groups", "POST", {"name": name, "attributes": {"core-platform": [owner]}})
+        groups = api(query)
+    group, = groups
+    current = api("groups/" + group["id"])
+    if current.get("path") != "/" + name or current.get("attributes", {}).get("core-platform") != [owner]:
+        raise SystemExit(f"Review ownership of Keycloak group {name}.")
+    return group["id"]
+
+
+def ensure_realm_admin_role(api, group_id):
+    client, = api("clients?clientId=realm-management")
+    role = api(f"clients/{client['id']}/roles/realm-admin")
+    mappings = f"groups/{group_id}/role-mappings/clients/{client['id']}"
+    if not any(current["id"] == role["id"] for current in api(mappings)):
+        api(mappings, "POST", [{"id": role["id"], "name": role["name"]}])
+    if not any(current["id"] == role["id"] for current in api(mappings)):
+        raise SystemExit("Keycloak realm administrator group role is missing.")
+
+
 def configure(api):
     argocd = client("argocd", "argocd", "/auth/callback", "true")
     argocd["redirectUris"].append(f"https://argocd.{DOMAIN}/pkce/verify")
@@ -63,16 +86,16 @@ def configure(api):
         "id.token.claim": "true", "access.token.claim": "false",
     }))
     ensure_client(api, headlamp)
-    for name, owner in (("argocd-admins", "argocd"), ("argocd-viewers", "argocd"), ("headlamp-viewers", "headlamp")):
-        query = f"groups?search={name}&exact=true"
-        groups = api(query)
-        if not groups:
-            api("groups", "POST", {"name": name, "attributes": {"core-platform": [owner]}})
-            groups = api(query)
-        group, = groups
-        if api("groups/" + group["id"]).get("attributes", {}).get("core-platform") != [owner]:
-            raise SystemExit(f"Review ownership of Keycloak group {name}.")
-    print("Argo CD and Headlamp clients verified in Keycloak.")
+    for name, owner in (
+        ("argocd-admins", "argocd"),
+        ("argocd-viewers", "argocd"),
+        ("headlamp-admins", "headlamp"),
+        ("headlamp-viewers", "headlamp"),
+    ):
+        ensure_group(api, name, owner)
+    group_id = ensure_group(api, "keycloak-admins", "keycloak")
+    ensure_realm_admin_role(api, group_id)
+    print("Argo CD and Headlamp clients and Contabo administrator groups verified in Keycloak.")
 
 
 if __name__ == "__main__":

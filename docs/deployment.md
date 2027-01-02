@@ -215,8 +215,9 @@ Argo CD and Headlamp use the private gateway at argocd.contabo.panixida.ru and
 k8s.contabo.panixida.ru. Apply the DNS target and run
 `python scripts/kubernetes/configure-admin-ui.py` to register the Keycloak clients.
 Grant Argo CD access through `argocd-admins` or `argocd-viewers`. Headlamp uses
-the caller's Kubernetes RBAC. The `headlamp-viewers` group can inspect cluster
-resources. Headlamp also accepts a short-lived Kubernetes token.
+Kubernetes RBAC through `headlamp-admins` (`cluster-admin`) or `headlamp-viewers`.
+The `keycloak-admins` group grants `realm-admin` in `panixida`. Assign user
+memberships directly in Keycloak. Headlamp also accepts a short-lived Kubernetes token.
 Local accounts remain available in Argo CD, Grafana, Kargo and WireGuard Portal.
 
 ### Contabo Grafana
