@@ -30,7 +30,7 @@ curl() {
 }
 project_key=project
 repository=owner/repo
-sonar_url=https://sonar.example.test
+sonar_api=http://sonarqube.quality.svc:9000
 sonar_admin_password=test
 sonar_github_integration_key=GitHub
 ''' + source[start:end]
@@ -38,6 +38,7 @@ sonar_github_integration_key=GitHub
                                         env={**os.environ, 'new_code_type': policy, 'CALL_LOG': str(log)}, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 calls = log.read_text().splitlines()
+                self.assertTrue(all('http://sonarqube.quality.svc:9000/api/' in call for call in calls))
                 self.assertIn(f'type={policy}', calls[0])
                 self.assertEqual('value=30' in calls[0], policy == 'NUMBER_OF_DAYS')
                 resets = [call for call in calls if 'api/new_code_periods/unset' in call]
