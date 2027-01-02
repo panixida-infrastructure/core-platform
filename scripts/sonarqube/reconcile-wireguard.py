@@ -6,7 +6,8 @@ import os
 import re
 import subprocess
 import sys
-from urllib.error import HTTPError
+import time
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
@@ -86,19 +87,32 @@ def publish(repository, profile):
         raise RuntimeError("GitHub rejected the WireGuard secret update")
 
 
+def retry_lookup(lookup, *args):
+    for attempt in range(1, 4):
+        try:
+            return lookup(*args)
+        except (TimeoutError, URLError) as error:
+            cause = error.reason if isinstance(error, URLError) else error
+            if attempt == 3 or not isinstance(cause, TimeoutError):
+                raise
+            print("Retrying WireGuard profile lookup after a timeout", file=sys.stderr)
+            time.sleep(attempt)
+
+
 def reconcile(repository, repository_id):
-    owner = ci_owner()
+    owner = retry_lookup(ci_owner)
     marker = f"sonarqube-repository:{repository_id}"
-    peers = portal(f"peer/by-interface/{INTERFACE_ID}")
+    peers = retry_lookup(portal, f"peer/by-interface/{INTERFACE_ID}")
     matches = [peer for peer in peers if peer.get("Notes", "").split(" ", 1)[0] == marker]
     if len(matches) > 1:
         raise RuntimeError("Multiple WireGuard peers claim the same repository")
     peer = matches[0] if matches else None
-    timestamp = secret_timestamp(repository)
+    timestamp = retry_lookup(secret_timestamp, repository)
 
     if timestamp is not None:
         if peer and peer["Notes"] == f"{marker} {timestamp}":
-            config(peer, portal(f"interface/by-id/{INTERFACE_ID}")["PublicKey"], owner)
+            server_key = retry_lookup(portal, f"interface/by-id/{INTERFACE_ID}")["PublicKey"]
+            config(peer, server_key, owner)
             print(f"Kept existing WireGuard profile for {repository}")
         else:
             print(f"::warning::Kept repository WireGuard secret without a matching Portal record for {repository}")
@@ -112,11 +126,12 @@ def reconcile(repository, repository_id):
         }
         peer = portal("peer/new", "POST", prepared)
 
-    profile = config(peer, portal(f"interface/by-id/{INTERFACE_ID}")["PublicKey"], owner)
-    if secret_timestamp(repository) is not None:
+    server_key = retry_lookup(portal, f"interface/by-id/{INTERFACE_ID}")["PublicKey"]
+    profile = config(peer, server_key, owner)
+    if retry_lookup(secret_timestamp, repository) is not None:
         raise RuntimeError("The repository WireGuard secret appeared during provisioning")
     publish(repository, profile)
-    timestamp = secret_timestamp(repository)
+    timestamp = retry_lookup(secret_timestamp, repository)
     if not timestamp:
         raise RuntimeError("The new repository WireGuard secret is not visible on GitHub")
     portal("peer/by-id/" + quote(peer["Identifier"], safe=""), "PUT", peer | {"Notes": f"{marker} {timestamp}"})

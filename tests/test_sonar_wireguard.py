@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import URLError
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -122,6 +123,17 @@ git() { cat "$previous_file"; }
         peer = self.peer(Notes=f"{self.marker} {self.timestamp}")
         portal, publish = self.reconcile([[peer], {"PublicKey": self.server_key}], [self.timestamp], [])
         self.assertEqual(portal.call_count, 2)
+        publish.assert_not_called()
+
+    def test_lookup_timeouts_reuse_existing_peer(self):
+        peer = self.peer(Notes=f"{self.marker} {self.timestamp}")
+        with patch.object(sync.time, "sleep") as wait, contextlib.redirect_stderr(io.StringIO()):
+            portal, publish = self.reconcile(
+                [TimeoutError(), [peer], {"PublicKey": self.server_key}],
+                [URLError(TimeoutError()), self.timestamp], [],
+            )
+        self.assertEqual(portal.call_count, 3)
+        self.assertEqual(wait.call_count, 2)
         publish.assert_not_called()
 
     def test_unmanaged_repository_secret_is_preserved(self):
